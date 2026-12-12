@@ -109,8 +109,8 @@ export interface SessionCheckoutModule {
     operation: (target: SessionTargetView) => Promise<T>,
   ): Promise<T>
   bind(sessionId: string, choice: SessionTargetBindChoice): Promise<SessionTargetView>
-  /** Create/revalidate a same-Session launch; delivered discussions have no active root. */
-  createDeferredTarget(sessionId: string): Promise<Omit<IsolatedTargetLaunch, 'managedRoot'> & { managedRoot?: string }>
+  /** Create/revalidate a same-Session launch. Notify only for new provisioning under the binding lock. */
+  createDeferredTarget(sessionId: string, onCreating?: () => void): Promise<Omit<IsolatedTargetLaunch, 'managedRoot'> & { managedRoot?: string }>
   /** Reserve a distinct owner session and checkout without changing the source session cwd/identity. */
   createIsolatedTarget(sourceSessionId: string, targetSessionId: string): Promise<IsolatedTargetLaunch>
   /** Recreate a cleaned delivered owner's immutable cwd as the next isolated iteration. */
@@ -241,8 +241,8 @@ export async function apply(ctx: Context, config: { stateDir?: string } & GitTim
     createCheckoutId: randomUUID,
   })
 
-  const deferred = mountDeferredWorktree(ctx, async agent => {
-    const launch = await module.createDeferredTarget(agent.id)
+  const deferred = mountDeferredWorktree(ctx, async (agent, onCreating) => {
+    const launch = await module.createDeferredTarget(agent.id, onCreating)
     return launch.managedRoot
   })
   const workspaceClientFlavor = resolveWorkspaceClientFlavor(ctx)

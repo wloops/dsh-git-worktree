@@ -1,7 +1,7 @@
 import { longCommitMessage } from './support/commit-message.js'
 import { createHash } from 'node:crypto'
 import { WorktreeCreationFailure } from '../src/creation-failure.js'
-import { afterEach, describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -320,13 +320,46 @@ describe('SessionCheckoutModule', () => {
   test('deferred launch converts a Local binding in the same Session and reuses the checkout', async () => {
     const context = createContext()
     await context.module.bind('session-1', { kind: 'local' })
-    const first = await context.module.createDeferredTarget('session-1')
-    const second = await context.module.createDeferredTarget('session-1')
-    expect(first.targetSessionId).toBe('session-1')
-    expect(second.managedRoot).toBe(first.managedRoot)
+    const onCreating = vi.fn()
+    const pause = context.pauseNextGitInspect(context.projectRoot)
+    const first = context.module.createDeferredTarget('session-1', onCreating)
+    await pause.started
+    const queuedOnCreating = vi.fn()
+    const second = context.module.createDeferredTarget('session-1', queuedOnCreating)
+    try {
+      expect(onCreating).toHaveBeenCalledTimes(1)
+      expect(queuedOnCreating).not.toHaveBeenCalled()
+      expect(context.getCreateWorktreeCallCount()).toBe(0)
+    } finally {
+      pause.resume()
+      await Promise.allSettled([first, second])
+    }
+    const launch = await first
+    expect(launch.targetSessionId).toBe('session-1')
+    expect(launch.managedRoot).toBeDefined()
+    expect((await second).managedRoot).toBe(launch.managedRoot)
+    const restartedOnCreating = vi.fn()
+    expect((await context.restart().createDeferredTarget('session-1', restartedOnCreating)).managedRoot).toBe(launch.managedRoot)
+    expect(onCreating).toHaveBeenCalledTimes(1)
+    expect(queuedOnCreating).not.toHaveBeenCalled()
+    expect(restartedOnCreating).not.toHaveBeenCalled()
     expect(context.getCreateWorktreeCallCount()).toBe(1)
     expect((await context.module.inspect('session-1')).checkout.kind).toBe('isolated')
     expect(git(context.projectRoot, 'status', '--porcelain')).toBe('')
+  })
+
+  test('deferred revalidation of a missing bound Worktree fails without provisioning or falling back to Local', async () => {
+    const context = createContext()
+    const launch = await context.module.createDeferredTarget('session-1')
+    if (!launch.managedRoot) throw new Error('expected managed root')
+    rmSync(launch.managedRoot, { recursive: true })
+    const restarted = context.restart()
+    const onCreating = vi.fn()
+    await expect(restarted.createDeferredTarget('session-1', onCreating)).rejects.toMatchObject({ code: 'operation_not_allowed' })
+    expect(onCreating).not.toHaveBeenCalled()
+    expect(context.getCreateWorktreeCallCount()).toBe(1)
+    expect(existsSync(launch.managedRoot)).toBe(false)
+    expect((await restarted.inspect('session-1')).checkout).toMatchObject({ kind: 'isolated', phase: 'recovery_required' })
   })
 
   test('deferred same-Session delivery remains discussable and can begin a new isolated iteration', async () => {
@@ -341,7 +374,9 @@ describe('SessionCheckoutModule', () => {
     const finished = await context.module.operate({ action: 'finish', sessionId: 'session-1', expectedRevision: ready.revision,
       expectedReviewId: ready.delivery.review.reviewId, commitMessage: 'test: deferred', retention: 'cleanup' })
     if (finished.status !== 'finished') throw new Error('expected finish')
-    expect((await context.module.createDeferredTarget('session-1')).managedRoot).toBeUndefined()
+    const onCreating = vi.fn()
+    expect((await context.module.createDeferredTarget('session-1', onCreating)).managedRoot).toBeUndefined()
+    expect(onCreating).not.toHaveBeenCalled()
     const next = await context.module.beginNextIteration('session-1', finished.target.revision)
     expect(next.delivery).toMatchObject({ state: 'working', iteration: 2 })
     expect((await context.module.createDeferredTarget('session-1')).managedRoot).toBe(launch.managedRoot)

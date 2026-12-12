@@ -4170,7 +4170,7 @@ export function createSessionCheckoutModule(
       const requestStartedAt = Date.now()
       return withBindingLock(() => bindTarget(sessionId, choice, 0, requestStartedAt))
     },
-    createDeferredTarget: sessionId => withBindingLock(async () => {
+    createDeferredTarget: (sessionId, onCreating) => withBindingLock(async () => {
       const previous = getPersistedBinding(sessionId)
       if (previous?.target.kind === 'local') {
         const registry = dependencies.registry.read()
@@ -4181,6 +4181,7 @@ export function createSessionCheckoutModule(
       try {
         // An existing owner is reused, never implicitly advanced after delivery.
         const existing = getPersistedBinding(sessionId)
+        if (!existing) onCreating?.()
         const target = existing ? await inspectTarget(sessionId, true)
           : await bindTarget(sessionId, { kind: 'isolated' })
         const binding = getPersistedBinding(sessionId)
