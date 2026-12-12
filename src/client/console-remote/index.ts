@@ -52,30 +52,33 @@ export async function apply(ctx: ConsoleClientContext): Promise<void> {
   const adapter = createWorktreeConsoleRemoteAdapter(remote, getLanguage)
   ctx.provide('worktreeConsole', adapter)
 
-  const mountTools = (workspaceCtx: Context): void => {
-    // Conversation-dependent views are below their UI Workspace provider;
-    // a sibling fiber could not safely assume the navigation service exists.
-    workspaceCtx.inject(toolViewInject, child => {
-      applyToolViews(child as unknown as Parameters<typeof applyToolViews>[0], adapter)
+  const mountNative = (child: Context): void => {
+    registerNativeWorkspaceDecorations(child as unknown as Parameters<typeof registerNativeWorkspaceDecorations>[0], adapter)
+  }
+  const mountSidebar = (required: string[], applyWorkspace?: typeof applyOfficialWorkspace): void => {
+    // Keep partial registrations in a separate fiber so Cordis rolls them back on failure.
+    ctx.inject(required, child => {
+      // A provider still starting owns the service too. Pinned apply is synchronous.
+      if (child.get('uiWorkspace', false) !== undefined) {
+        child.logger.warn('dsh-git-worktree: uiWorkspace is already registered; keeping the existing Browser without Worktree grouping or managed sidebar action guards.')
+        mountNative(child)
+        return
+      }
+      registerManagedWorkspaceSidebar(
+        child as unknown as Parameters<typeof registerManagedWorkspaceSidebar>[0], adapter, applyWorkspace,
+      )
     })
   }
 
-  // All pinned official Browser generations declare the same top-level Slot.
-  // Pick exactly one based on the Host-resolved Workspace artifact, not timing of
-  // Client services (shortcuts is absent in alpha and late to start in rc.2).
+  // Select the pinned Browser by Host artifact, not by service startup order.
   const topology = await adapter.sidebarTopology()
-  // A failed metadata read cannot justify taking over the official provider.
-  // Native contributions can recover on a later list/review refresh instead
-  // of preventing unrelated Worktree UI from mounting.
   const flavor = topology.ok ? topology.value.workspaceClientFlavor : undefined
+  let toolServices = toolViewInject
   if (flavor === 'legacy') {
     if (typeof (ctx.get('sessions') as { open?: unknown }).open !== 'function') {
       throw new Error('Legacy Workspace Browser requires sessions.open().')
     }
-    registerManagedWorkspaceSidebar(
-      ctx as unknown as Parameters<typeof registerManagedWorkspaceSidebar>[0], adapter,
-    )
-    mountTools(ctx)
+    mountSidebar([])
   } else if (flavor === 'modern' || flavor === 'modern-rc5' || flavor === 'modern-022' || flavor === 'modern-022-rc3') {
     const modernFactories = {
       modern: [officialWorkspaceInject, applyOfficialWorkspace],
@@ -84,33 +87,21 @@ export async function apply(ctx: ConsoleClientContext): Promise<void> {
       'modern-022-rc3': [v022Rc3WorkspaceInject, applyV022Rc3Workspace],
     } as const
     const [services, applyWorkspace] = modernFactories[flavor]
-    const required = services.filter(service => service !== 'remote.directoryPicker')
-    // Same filtered subset as the entry inject: providing `uiWorkspace` must
-    // never wait for the directory picker (see the inject comment above).
-    ctx.inject(required, child => {
-      registerManagedWorkspaceSidebar(
-        child as unknown as Parameters<typeof registerManagedWorkspaceSidebar>[0],
-        adapter,
-        applyWorkspace,
-      )
-      mountTools(child)
-    })
+    // Providing uiWorkspace must not wait for the picker that depends on it.
+    mountSidebar(services.filter(service => service !== 'remote.directoryPicker'), applyWorkspace)
+    toolServices = [...toolViewInject, 'uiWorkspace']
   } else if (flavor === 'alpha' || flavor === 'next') {
     const [required, applyWorkspace] = flavor === 'alpha'
       ? [alphaWorkspaceInject, applyAlphaWorkspace] as const
       : [nextWorkspaceInject, applyNextWorkspace] as const
-    ctx.inject(required, child => {
-      registerManagedWorkspaceSidebar(
-        child as unknown as Parameters<typeof registerManagedWorkspaceSidebar>[0],
-        adapter,
-        applyWorkspace,
-      )
-      mountTools(child)
-    })
+    mountSidebar(required, applyWorkspace)
+    toolServices = [...toolViewInject, 'uiWorkspace']
   } else {
-    // Unknown Host: extend only declared public seats on its own official
-    // Browser. Decorations do not depend on which artifact was loaded.
-    registerNativeWorkspaceDecorations(ctx as unknown as Parameters<typeof registerNativeWorkspaceDecorations>[0], adapter)
-    mountTools(ctx)
+    // Unknown Host or unavailable metadata: do not take over the official Browser.
+    ctx.inject([], mountNative)
   }
+  // Depend on navigation itself, not on which Browser supplied it.
+  ctx.inject(toolServices, child => {
+    applyToolViews(child as unknown as Parameters<typeof applyToolViews>[0], adapter)
+  })
 }

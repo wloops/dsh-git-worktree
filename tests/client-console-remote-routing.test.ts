@@ -21,14 +21,16 @@ import { apply as applyModern } from './official-workspace-client.mock.js'
 import { apply as applyRc5 } from './official-workspace-client-rc5.mock.js'
 import { apply as applyNext } from './official-workspace-client-next.mock.js'
 
-function clientContext(legacy = false) {
+function clientContext(legacy = false, incumbent?: object) {
   const session = legacy ? { open: vi.fn() } : {}
   const ctx: any = {
     remote: { $mount: vi.fn(async () => () => {}) },
     effect: vi.fn(),
     provide: vi.fn(),
+    logger: { warn: vi.fn() },
     inject: vi.fn((_inject, callback) => callback(ctx)),
-    get: vi.fn((key: string) => key === 'sessions' ? session : key === 'remote.gitWorktree' ? {} : undefined),
+    get: vi.fn((key: string, strict?: boolean) => key === 'sessions' ? session
+      : key === 'remote.gitWorktree' ? {} : key === 'uiWorkspace' && strict === false ? incumbent : undefined),
   }
   return ctx
 }
@@ -51,10 +53,10 @@ describe('one Host-pinned Browser provider per Client startup', () => {
     expect(spies.register.mock.calls[0]?.[2]).toBe(selected)
     expect(spies.applyTools).toHaveBeenCalledTimes(1)
     expect(ctx.inject.mock.calls.map(([inject]: [string[]]) => inject)).toEqual(flavor === 'legacy'
-      ? [['conversation']]
+      ? [[], ['conversation']]
       : [flavor === 'alpha'
         ? ['slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.directoryPicker', 'layout']
-        : ['slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.directoryPicker', 'layout', 'shortcuts'], ['conversation']])
+        : ['slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.directoryPicker', 'layout', 'shortcuts'], ['conversation', 'uiWorkspace']])
   })
 
   test.each([
@@ -67,7 +69,19 @@ describe('one Host-pinned Browser provider per Client startup', () => {
     expect(spies.native).not.toHaveBeenCalled()
     expect(spies.register.mock.calls[0]?.[2]).toBe(selected)
     expect(ctx.inject.mock.calls[0][0]).not.toContain('remote.directoryPicker')
+    expect(ctx.inject.mock.calls[1][0]).toEqual(['conversation', 'uiWorkspace'])
     expect(spies.applyTools).toHaveBeenCalledOnce()
+  })
+
+  test('does not register over an incumbent that has registered but is not active yet', async () => {
+    spies.topology.mockResolvedValue({ ok: true, value: { workspaceClientFlavor: 'modern-022-rc3' } })
+    const ctx = clientContext(false, {})
+    await apply(ctx)
+    expect(ctx.get).toHaveBeenCalledWith('uiWorkspace', false)
+    expect(spies.register).not.toHaveBeenCalled()
+    expect(spies.native).toHaveBeenCalledOnce()
+    expect(ctx.logger.warn).toHaveBeenCalledWith(expect.stringContaining('without Worktree grouping or managed sidebar action guards'))
+    expect(ctx.inject.mock.calls[1][0]).toEqual(['conversation', 'uiWorkspace'])
   })
 
   test('unknown Host leaves official Browser untouched', async () => {
