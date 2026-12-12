@@ -19,7 +19,7 @@ interface LaunchAgent { id: string; session: LaunchSession }
 interface Options {
   supported(): boolean
   append(session: LaunchSession, data: LaunchRecord): void
-  create(agent: LaunchAgent): Promise<string | undefined>
+  ensureTarget(agent: LaunchAgent, onCreating: () => void): Promise<string | undefined>
   enter(agent: LaunchAgent, root: string, signal: AbortSignal): Promise<void>
 }
 
@@ -27,6 +27,7 @@ interface Options {
 export class DeferredWorktree {
   private readonly folds = new WeakMap<LaunchSession, { seq: number; state: LaunchRecord }>()
   private readonly attempts = new Map<LaunchSession, Promise<void>>()
+  private readonly creating = new WeakSet<LaunchSession>()
   private readonly errors = new WeakMap<LaunchSession, string>()
   private readonly ready = new WeakSet<LaunchSession>()
   private readonly wake = new WeakMap<LaunchSession, () => void>()
@@ -56,7 +57,7 @@ export class DeferredWorktree {
     const state = typeof agent.session.eventAt === 'function' ? this.read(agent.session) : { requested: false, started: false }
     return {
       supported, requested: state.requested, locked: state.started,
-      phase: this.attempts.has(agent.session) ? 'creating' : this.errors.has(agent.session) ? 'failed'
+      phase: this.creating.has(agent.session) ? 'creating' : this.errors.has(agent.session) ? 'failed'
         : this.ready.has(agent.session) ? 'ready' : 'idle',
       ...(this.errors.has(agent.session) ? { error: this.errors.get(agent.session)! } : {}),
     }
@@ -98,7 +99,7 @@ export class DeferredWorktree {
     this.lock(agent)
     const attempt = Promise.resolve().then(async () => {
       signal.throwIfAborted()
-      const root = await this.options.create(agent)
+      const root = await this.options.ensureTarget(agent, () => { this.creating.add(agent.session) })
       signal.throwIfAborted()
       if (root !== undefined) await this.options.enter(agent, root, signal)
       this.ready.add(agent.session)
@@ -107,7 +108,10 @@ export class DeferredWorktree {
       this.ready.delete(agent.session)
       this.errors.set(agent.session, error instanceof Error ? error.message : String(error))
       throw error
-    }).finally(() => { this.attempts.delete(agent.session) })
+    }).finally(() => {
+      this.creating.delete(agent.session)
+      this.attempts.delete(agent.session)
+    })
     this.attempts.set(agent.session, attempt)
     return attempt
   }
@@ -122,11 +126,14 @@ export function workingDirectoryPort(ctx: Context): WorkingDirectoryPort | undef
   return typeof value?.get === 'function' && typeof value.set === 'function' ? value as WorkingDirectoryPort : undefined
 }
 
-export function mountDeferredWorktree(ctx: Context, create: (agent: Agent) => Promise<string | undefined>): DeferredWorktree {
+export function mountDeferredWorktree(
+  ctx: Context,
+  ensureTarget: (agent: Agent, onCreating: () => void) => Promise<string | undefined>,
+): DeferredWorktree {
   const controller = new DeferredWorktree({
     supported: () => workingDirectoryPort(ctx) !== undefined && typeof sessionRuntime.appendPluginRecord === 'function',
     append: (session, data) => { sessionRuntime.appendPluginRecord(session as Session, RECORD, data) },
-    create: agent => create(agent as Agent),
+    ensureTarget: (agent, onCreating) => ensureTarget(agent as Agent, onCreating),
     enter: async (agent, root, signal) => {
       const directory = workingDirectoryPort(ctx)
       if (!directory) throw new Error(hostMessage('deferredUnsupported'))

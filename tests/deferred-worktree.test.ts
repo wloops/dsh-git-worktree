@@ -9,7 +9,12 @@ function fixture() {
   const launch = new DeferredWorktree({
     supported: () => true,
     append: (_session, data) => { events.push({ type: 'plugin:git-worktree/launch', data }) },
-    create: async () => { calls.push('create'); if (fail) throw new Error('disk full'); return '/isolated' },
+    ensureTarget: async (_agent, onCreating) => {
+      onCreating()
+      calls.push('create')
+      if (fail) throw new Error('disk full')
+      return '/isolated'
+    },
     enter: async () => { calls.push('enter') },
   })
   const agent = { id: 's', session } as any
@@ -27,7 +32,13 @@ describe('deferred worktree execution boundary', () => {
   test('creation and directory binding precede admission and are deduplicated', async () => {
     const f = fixture()
     f.launch.update(f.agent, true)
-    await Promise.all([f.launch.ensure(f.agent, new AbortController().signal), f.launch.ensure(f.agent, new AbortController().signal)])
+    const signal = new AbortController().signal
+    const first = f.launch.ensure(f.agent, signal)
+    const second = f.launch.ensure(f.agent, signal)
+    expect(f.launch.state(f.agent).phase).toBe('idle')
+    await Promise.resolve()
+    expect(f.launch.state(f.agent).phase).toBe('creating')
+    await Promise.all([first, second])
     expect(f.calls).toEqual(['create', 'enter'])
     expect(f.launch.state(f.agent).phase).toBe('ready')
   })
@@ -42,6 +53,19 @@ describe('deferred worktree execution boundary', () => {
     f.recover()
     await f.launch.ensure(f.agent, new AbortController().signal)
     expect(f.calls).toEqual(['create', 'create', 'enter'])
+  })
+  test('cancellation during provisioning clears the creation phase without entering the directory', async () => {
+    const f = fixture()
+    f.launch.update(f.agent, true)
+    const abort = new AbortController()
+    const attempt = f.launch.ensure(f.agent, abort.signal)
+    await Promise.resolve()
+    expect(f.launch.state(f.agent).phase).toBe('creating')
+    const reason = new Error('cancelled')
+    abort.abort(reason)
+    await expect(attempt).rejects.toBe(reason)
+    expect(f.calls).toEqual(['create'])
+    expect(f.launch.state(f.agent).phase).toBe('failed')
   })
   test('durable requested/started state survives controller reload', async () => {
     const f = fixture()
@@ -71,7 +95,8 @@ function mounted() {
     } : undefined,
     on: (name: string, callback: Function) => { callbacks[name] = callback }, effect() {},
   } as unknown as Context
-  const controller = mountDeferredWorktree(ctx, async () => {
+  const controller = mountDeferredWorktree(ctx, async (_agent, onCreating) => {
+    onCreating()
     calls.push('create')
     if (failing) throw new Error('unavailable')
     return '/managed'
