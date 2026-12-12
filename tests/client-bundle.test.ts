@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
 import { createElement, type ComponentType } from 'react'
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, symbols } from '@deepseek-ai/cordis'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { beforeEach, afterEach, describe, expect, test, vi } from 'vitest'
 import { transferableAbortController } from 'node:util'
@@ -194,6 +194,131 @@ describe('built Client ModuleLoader artifact', () => {
     await fiber.dispose()
     expect((ctx.remote as unknown as Record<string, unknown>).gitWorktree).toBeUndefined()
     expect(document.querySelector('style[data-dsh-git-worktree]')).toBeNull()
+  })
+
+  test.each(['official-first', 'official-starting', 'worktree-first'] as const)('keeps the rc.3 Worktree surfaces and navigation working (%s)', async order => {
+    const require = createRequire(import.meta.url)
+    const load = (specifier: string) => platformRequire(require, specifier)
+    const official = loadOfficialBrowserClient('@deepseek-ai/dsh-client-ui-workspace-022-rc3', load)
+    const worktree = executeBundle(readFileSync('lib/client.js', 'utf8')).factory(load) as typeof official
+    const { gateway, access } = gatewayClient()
+    const ctx = new Context()
+    const source = <T,>(snapshot: T) => ({ getSnapshot: () => snapshot, subscribe: () => () => {} })
+    const target = { sessionId: 'owner', release() {} }
+    const retain = vi.fn(() => target)
+    const fork = vi.fn(async () => 'forked')
+    const registrations = new Map<{ name: string; id?: string; key?: string }, ComponentType<any>>()
+    const styles = () => document.querySelectorAll('style[data-dsh-git-worktree]')
+    let finishOfficialStartup!: () => void
+    const officialStartup = new Promise<void>(resolve => { finishOfficialStartup = resolve })
+    try {
+      await ctx.plugin(TypertRegistry)
+      ctx.provide('connection', {
+        rpc: { call: async () => ({ ok: true, value: { ok: true, value: { workspaceClientFlavor: 'modern-022-rc3', projects: [] } } }) },
+        registerGenerationSource: () => () => {}, start: () => ({ stop() {} }),
+      } as never)
+      await ctx.plugin({ inject: gateway.inject, apply: gateway.apply })
+      // Mirror Cordis attribution: Slot effects belong to the calling Client, not the Host root.
+      ctx.provide('slots', {
+        [symbols.tracker]: { property: 'ctx', noShadow: true },
+        ctx,
+        inject(_name: string, callback: () => unknown) { callback() },
+        register(descriptor: Parameters<typeof registrations.set>[0], component: ComponentType<any>) {
+          this.ctx.effect(() => {
+            registrations.set(descriptor, component)
+            return () => { registrations.delete(descriptor) }
+          })
+        },
+        provideRoot() {}, entries: () => [], subscribe: () => () => {},
+      } as never)
+      ctx.provide('workspaces', { list: source({ items: [], archivedSessionIds: [], phase: 'loading' }) } as never)
+      ctx.provide('sessions', {
+        list: source({ ids: ['owner'], byId: { owner: { cwd: '/worktree' } }, phase: 'ready' }),
+        retain, fork, subagentAddress() {},
+      } as never)
+      ctx.provide('locale', { register() {}, bind: () => () => '' } as never)
+      ctx.provide('remote.session', {} as never)
+      ctx.provide('remote.directoryPicker', {} as never)
+      ctx.provide('layout', { beginNavigation: () => new AbortController().signal } as never)
+      ctx.provide('shortcuts', { register: () => () => {} } as never)
+      ctx.provide('contextMenus', { register: () => () => {}, active: source(null) } as never)
+      ctx.provide('conversation', {} as never)
+      await mountAccess(ctx, access)
+      const startOfficial = () => ctx.plugin({ name: 'official-workspace', inject: official.inject, apply: official.apply })
+      const officialFirst = order !== 'worktree-first'
+      const startingOfficial = order === 'official-starting' ? ctx.plugin({
+        name: 'official-workspace', inject: official.inject,
+        async apply(child: Context) {
+          official.apply(child)
+          await officialStartup
+        },
+      }) : undefined
+      if (startingOfficial) {
+        await vi.waitFor(() => expect(ctx.get('uiWorkspace', false)).toBeDefined())
+        expect(ctx.get('uiWorkspace')).toBeUndefined()
+      } else if (officialFirst) {
+        await startOfficial()
+      }
+      const browsers = () => [...registrations.keys()].filter(d => d.name === 'sidebar.workspaces')
+      const officialBrowser = browsers()[0]
+      const find = (key: string) => [...registrations].find(([d]) => (d.id ?? d.key) === key)?.[1]
+      const decorations = () => [...registrations.keys()].filter(d => d.id === 'dsh-git-worktree').map(d => d.name)
+      const surfaces = ['worktree_create', 'worktree_ready_for_review', 'worktree-target', 'worktree-review-status', 'worktree-pre-session']
+      for (let activation = 0; activation < (officialFirst ? 2 : 1); activation++) {
+        const fiber = ctx.plugin({ name: 'dsh-git-worktree', inject: worktree.inject, apply: worktree.apply })
+        await fiber
+        if (startingOfficial && activation === 0) {
+          expect(browsers()).toEqual([officialBrowser])
+          expect(styles()).toHaveLength(0)
+          expect(surfaces.every(key => find(key) === undefined)).toBe(true)
+          finishOfficialStartup()
+          await startingOfficial
+        }
+        const fibers = [...ctx.registry.values()].flatMap(runtime => [...runtime.fibers])
+        await Promise.all(fibers.map(child => child.await()))
+        if (officialFirst) {
+          expect(browsers()).toEqual([officialBrowser])
+          expect(decorations()).toEqual(['sidebar.session.row.trailing', 'sidebar.session.row.hover'])
+          // An unmodified incumbent still sends its own fork to the Host. Its
+          // native actions do not acquire the derivative's client-side guards.
+          await ctx.uiWorkspace.forkSession('owner')
+          expect(fork).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: 'owner' }))
+        } else {
+          // A broken Host election can still deliver a late official claimant.
+          // This client must keep running; it cannot govern the other entry.
+          const activeBrowsers = browsers()
+          expect(activeBrowsers).toHaveLength(1)
+          const lateOfficial = startOfficial()
+          await expect(lateOfficial.await()).rejects.toThrow(/service "uiWorkspace" has been registered/)
+          await lateOfficial.dispose()
+          expect(browsers()).toEqual(activeBrowsers)
+          expect(decorations()).toEqual([])
+          expect(fork).not.toHaveBeenCalled()
+        }
+        expect(styles()).toHaveLength(1)
+        expect([...registrations.keys()].filter(d => surfaces.includes(d.id ?? d.key ?? '')).map(d => d.id ?? d.key).sort()).toEqual([...surfaces].sort())
+
+        const payload = {
+          kind: 'worktree_target_created', checkoutId: 'checkout-1', targetSessionId: 'owner',
+          managedRoot: '/worktree', phase: 'ready', currentOid: '1234567890abcdef', sourceSessionId: 'source',
+        }
+        const card = render(createElement(find('worktree_create')!, {
+          block: { callId: 'create', kind: 'result', content: [{ type: 'text', text: JSON.stringify(payload) }] },
+        }))
+        fireEvent.click(card.getByRole('button'))
+        await waitFor(() => expect(retain).toHaveBeenLastCalledWith('owner', { source: 'mainView' }))
+        expect(retain).toHaveBeenCalledTimes(activation + 1)
+        card.unmount()
+        await fiber.dispose()
+        expect(styles()).toHaveLength(0)
+        expect(surfaces.every(key => find(key) === undefined)).toBe(true)
+        expect(decorations()).toEqual([])
+        expect(browsers()).toEqual(officialFirst ? [officialBrowser] : [])
+      }
+    } finally {
+      finishOfficialStartup()
+      await ctx.fiber.dispose()
+    }
   })
 
   test.each(['modern', 'modern-rc5', 'modern-022', 'modern-022-rc3'])('boots %s whose picker provider waits for uiWorkspace, then resolves picker calls lazily', async flavor => {
