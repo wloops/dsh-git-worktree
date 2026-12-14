@@ -10,7 +10,7 @@
 
 ### 当前开发版：侧栏聚合
 
-插件在公共 `sidebar.workspaces` 位置呈现原项目及同一 Git 仓库的 Local、Worktree 会话；不识别版本号或构建指纹，也不替换官方 Workspace 服务。缺少所需接口时保留官方列表；目录归属无法证明时保留原分组。见[集成说明](SIDEBAR-NATIVE-INTEGRATION.md)。以下旧版侧栏适配只作为历史记录。
+插件在公共 `sidebar.workspaces` 位置复用原 `0.2.2-rc.3` Workspace Browser 派生渲染器、行组件和 CSS，呈现原项目及同仓库的 Local、Worktree 会话。该版本仅是构建时的视图源码，不用于识别 Host；不比较版本号或构建指纹，也不替换官方 Workspace 服务。缺少所需接口时保留官方列表；目录归属无法证明时保留原分组。见[集成说明](SIDEBAR-NATIVE-INTEGRATION.md)。以下旧版侧栏适配只作为历史记录。
 
 ### 历史：0.2.2-rc.3 侧栏适配
 
@@ -101,7 +101,7 @@
 
 ## English
 
-The development sidebar uses the public `sidebar.workspaces` slot and the official Workspace and Session services. It groups Local and linked Worktree sessions without a version or build-fingerprint allowlist. If the public interfaces are unavailable, the official list stays in place. The adaptations below are historical.
+The development sidebar mounts the earlier 0.2.2-rc.3 derived Workspace Browser in the public `sidebar.workspaces` slot, retaining its rows and CSS while using the running Host's Workspace and Session services. It groups Local and linked Worktree sessions without a version or build-fingerprint allowlist. If the public interfaces are unavailable, the official list stays in place. The adaptations below are historical.
 
 ### Historical: 0.12.1 / 0.2.1-rc.5 sidebar adaptation
 

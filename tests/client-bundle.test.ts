@@ -46,14 +46,15 @@ function platformRequire(specifier: string): unknown {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('built plugin-owned Workspace Browser artifact', () => {
-  test('inlines codecs and icons but no historical Workspace factories', () => {
+  test('inlines the derived workspace renderer but has no Host flavor selector', () => {
     const source = readFileSync('lib/client.js', 'utf8')
     const required = [...new Set([...source.matchAll(/require\(["']([^"']+)["']\)/gu)].map(match => match[1]))]
     const allowed = ['react', 'react/jsx-runtime', '@deepseek-ai/cordis', '@deepseek-ai/dsh-client-store', '@deepseek-ai/dsh-client-ui-primitives']
     expect(required.filter(name => !allowed.includes(name))).toEqual([])
     expect(source).not.toContain('virtual:dsh-official-workspace-client')
     expect(source).not.toContain('workspaceClientFlavor')
-    expect(source).not.toContain('@deepseek-ai/dsh-client-ui-workspace/')
+    expect(source).toContain('data-managed-worktree')
+    expect(source).not.toContain('workspaceClientFlavorForSource')
   })
 
   test('publishes one package handoff and requires no picker or embedded UI provider', () => {
@@ -67,7 +68,10 @@ describe('built plugin-owned Workspace Browser artifact', () => {
     expect(client.inject).not.toContain('connection')
   })
 
-  test('mounts its public sidebar slot with official navigation and leaves official service ownership intact on disposal', async () => {
+  test.each([
+    { label: 'named', identity: { module: '@deepseek-ai/dsh-client-ui-workspace' } },
+    { label: 'anonymous', identity: { registrant: 'root' } },
+  ])('mounts with a $label stock sidebar and leaves official navigation intact on disposal', async ({ identity }) => {
     const client = executeBundle().factory(platformRequire)
     const gateway = loadOfficialBrowserClient('@deepseek-ai/dsh-api-gateway')
     const ctx = new Context()
@@ -90,13 +94,19 @@ describe('built plugin-owned Workspace Browser artifact', () => {
     })
     const nativeDescriptor = { name: 'sidebar.workspaces', priority: 0 }
     const renderNativeSidebar = () => null
+    const nativeEntry = { ...identity, component: renderNativeSidebar, options: { priority: 0 },
+      inject: () => ({ hooks: {} }), store: {}, locale: 'workspace', children: { 'sidebar.workspaces.directoryFlow': {} } }
+    const unrelatedEntry = { ...nativeEntry, store: {}, children: { 'third-party.directoryFlow': {} } }
+    const pin = { ...identity, component: () => null, options: { id: 'pin' }, inject: () => ({ hooks: {} }), locale: 'workspace' }
+    const extra = { ...pin, options: { id: 'unrelated' } }
     registrations.set(nativeDescriptor, renderNativeSidebar)
     class SlotsFixture extends Service {
       constructor() { super(ctx, 'slots') }
       inject(name: string, callback: () => () => void) { return this.ctx.effect(callback, name) }
       register(descriptor: object, component: unknown) { return register(descriptor, component) }
       provideRoot() {}
-      entries() { return [] }
+      entries(name: string) { return name === 'sidebar.workspaces' ? [unrelatedEntry, nativeEntry] : [] }
+      entriesOfSlot(name: string) { return name === 'sidebar.workspaces.session.row.action' ? [pin, extra] : [] }
       subscribe() { return () => {} }
     }
     new SlotsFixture()
@@ -104,6 +114,7 @@ describe('built plugin-owned Workspace Browser artifact', () => {
     ctx.provide('workspaces', { list: source({ items: [], archivedSessionIds: [], phase: 'ready' }) } as never)
     ctx.provide('sessions', { list: source({ ids: [], byId: {}, phase: 'ready' }), searchResultLimit: 100 } as never)
     ctx.provide('locale', { register: vi.fn(() => () => {}), bind: () => () => '' } as never)
+    ctx.provide('contextMenus', { active: source(null), register: () => () => {}, resolve: vi.fn() } as never)
     ctx.provide('layout', { beginNavigation: () => new AbortController().signal } as never)
     ctx.provide('shortcuts', { register: () => () => {} } as never)
     ctx.provide('remoteAccess', { isOwner: source(true), has: () => true } as never)
@@ -116,11 +127,13 @@ describe('built plugin-owned Workspace Browser artifact', () => {
     try {
       await fiber
       await vi.waitFor(() => expect(register).toHaveBeenCalledWith(
-        { name: 'sidebar.workspaces', priority: -1 }, expect.any(Function),
+        expect.objectContaining({ name: 'sidebar.workspaces', priority: -1, store: nativeEntry.store }), expect.any(Function),
       ))
       expect(ctx.get('uiWorkspace')).toBe(officialNavigation)
       const descriptors = register.mock.calls.map(([descriptor]) => descriptor)
       expect(descriptors.filter((descriptor: any) => descriptor.name === 'sidebar.workspaces')).toHaveLength(1)
+      expect(register).toHaveBeenCalledWith(expect.objectContaining({ name: 'worktree.sidebar.quickActions', id: 'pin' }), pin.component)
+      expect(descriptors).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: 'unrelated' })]))
       expect(descriptors).not.toEqual(expect.arrayContaining([
         expect.objectContaining({ name: 'conversation.hero.workspace' }),
       ]))
