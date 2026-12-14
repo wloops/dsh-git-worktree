@@ -106,6 +106,7 @@ describe('manual strict Worktree Console Remote contribution', () => {
         projects: [{
           project: { id: 'project-1', name: 'Project' },
           memberships: { workspaceIds: ['cleaned'], sessionIds: ['cold'] },
+          displayMemberships: { workspaceIds: ['manual-sibling'], sessionIds: ['manual-session'] },
           tasks: [{
             checkoutId: 'checkout-1', ownerSessionId: 'owner', sourceSessionId: 'source',
             iteration: 1, revision: 2, phase: 'ready' as const, state: 'working' as const,
@@ -119,15 +120,22 @@ describe('manual strict Worktree Console Remote contribution', () => {
       ...payload,
       value: { projects: [{ ...payload.value.projects[0], localRoot: 'D:/secret' }] },
     })).toThrow()
+    expect(() => descriptor.result.schema.parse({
+      ...payload,
+      value: { projects: [{ ...payload.value.projects[0], displayMemberships: { workspaceIds: [''], sessionIds: [] } }] },
+    })).toThrow()
+    expect(() => descriptor.result.schema.parse({
+      ...payload,
+      value: { projects: [{ ...payload.value.projects[0], displayMemberships: { workspaceIds: [], sessionIds: [], localRoot: '/secret' } }] },
+    })).toThrow()
   })
 
-  it('strict topology codec accepts the exact modern derivatives and rejects guessed generations', () => {
+  it('ignores historical topology generation metadata without routing on it', () => {
     const codec = WORKTREE_CONSOLE_DESCRIPTORS.find(item => item.method === 'sidebarTopology')!.result
-    for (const workspaceClientFlavor of ['modern', 'modern-rc5', 'modern-022', 'modern-022-rc3']) {
-      const payload = { ok: true, value: { projects: [], workspaceClientFlavor } }
-      expect(codec.schema.parse(payload)).toEqual(payload)
+    for (const workspaceClientFlavor of ['legacy', 'modern', 'future-generation', { arbitrary: true }]) {
+      expect(codec.schema.parse({ ok: true, value: { projects: [], workspaceClientFlavor } }))
+        .toEqual({ ok: true, value: { projects: [] } })
     }
-    expect(() => codec.schema.parse({ ok: true, value: { projects: [], workspaceClientFlavor: 'modern-rc6' } })).toThrow()
   })
 
   it('fails malformed wire input and business output closed at the shared Zod boundary', () => {
@@ -317,14 +325,14 @@ describe('manual strict Worktree Console Remote contribution', () => {
     const ctx = new Context()
     await ctx.plugin(TypertRegistry)
     const topology = { ok: true as const, value: { projects: [] } }
-    const expectedTopology = { ok: true as const, value: { projects: [], workspaceClientFlavor: 'modern' } }
+    const expectedTopology = topology
     const peer = new Peer(ctx, { principal: { kind: 'owner' } })
     const seenLanguages: string[] = []
     const control = { sidebarTopology: vi.fn(async () => {
       seenLanguages.push(currentHostLanguage())
       return topology
     }) } as unknown as WorktreeConsoleControlPlane
-    new WorktreeConsoleService(ctx, control, undefined, 'modern')
+    new WorktreeConsoleService(ctx, control)
     new TypertGatewayService(ctx)
     ctx.typert.register(TYPERT)
 

@@ -219,11 +219,13 @@ export const createResponseSchema: z.ZodType<WorktreeConsoleCreateResponse> = st
 })
 export const inspectResponseSchema: z.ZodType<WorktreeConsoleInspectResponse> = strict({ target: targetDetailsSchema })
 export const listResponseSchema: z.ZodType<WorktreeConsoleListResponse> = strict({ project: projectSchema, worktrees: z.array(targetSummarySchema) })
-export const sidebarTopologyResponseSchema: z.ZodType<WorktreeSidebarTopologyResponse> = strict({
-  workspaceClientFlavor: z.enum(['legacy', 'alpha', 'next', 'modern', 'modern-rc5', 'modern-022', 'modern-022-rc3', 'unsupported']).optional(),
+// Sanitize old Host metadata (including historical Browser generations).
+// Nested project/task payloads retain their strict identity and privacy checks.
+export const sidebarTopologyResponseSchema: z.ZodType<WorktreeSidebarTopologyResponse> = z.object({
   projects: z.array(strict({
     project: projectSchema,
     memberships: strict({ workspaceIds: z.array(z.string().min(1)), sessionIds: z.array(sessionIdSchema) }).optional(),
+    displayMemberships: strict({ workspaceIds: z.array(z.string().min(1)), sessionIds: z.array(sessionIdSchema) }).optional(),
     tasks: z.array(strict({
       checkoutId: checkoutIdSchema,
       ownerSessionId: sessionIdSchema,

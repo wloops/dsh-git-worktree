@@ -506,18 +506,35 @@ export function createWorktreeConsoleControlPlane(options: WorktreeConsoleContro
       const records = Object.values(options.registry.read().managedCheckouts)
       const memberships = await options.lookup.getSidebarMemberships?.(records.map(record => record.managedRoot))
       const membershipByRoot = new Map(memberships?.map(item => [item.managedRoot, item]))
+      const repositoryGroups = await options.lookup.getSidebarRepositoryGroups?.(records.map(record => record.managedRoot)).catch(() => []) ?? []
+      const groupsByRoot = new Map(repositoryGroups.flatMap(group => group.managedRoots.map(root => [root, group] as const)))
       const projects = new Map<string, {
         project: { id: string; name: string }
         tasksByOwner: Map<string, WorktreeSidebarTopologyResponse['projects'][number]['tasks'][number]>
         workspaceIds: Set<string>
         sessionIds: Set<string>
+        displayWorkspaceIds: Set<string>
+        displaySessionIds: Set<string>
       }>()
+      for (const group of repositoryGroups) {
+        projects.set(group.project.id, {
+          project: group.project,
+          tasksByOwner: new Map(),
+          workspaceIds: new Set(),
+          sessionIds: new Set(),
+          displayWorkspaceIds: new Set(group.workspaceIds),
+          displaySessionIds: new Set(group.sessionIds),
+        })
+      }
       for (const record of records) {
-        const project = projects.get(record.projectId) ?? {
-          project: { id: record.projectId, name: record.projectName },
+        const identity = groupsByRoot.get(record.managedRoot)?.project ?? { id: record.projectId, name: record.projectName }
+        const project = projects.get(identity.id) ?? {
+          project: identity,
           tasksByOwner: new Map(),
           workspaceIds: new Set<string>(),
           sessionIds: new Set<string>(),
+          displayWorkspaceIds: new Set<string>(),
+          displaySessionIds: new Set<string>(),
         }
         // Preserve directory identities from all iterations, not just the
         // newest owner's badge. Cleanup may already have removed its members.
@@ -541,12 +558,18 @@ export function createWorktreeConsoleControlPlane(options: WorktreeConsoleContro
           || (task.iteration === previous.iteration && task.revision > previous.revision)) {
           project.tasksByOwner.set(record.ownerSessionId, task)
         }
-        projects.set(record.projectId, project)
+        projects.set(identity.id, project)
       }
       return {
         projects: [...projects.values()].map(project => ({
           project: project.project,
           tasks: [...project.tasksByOwner.values()],
+          ...(project.displayWorkspaceIds.size || project.displaySessionIds.size ? {
+            displayMemberships: {
+              workspaceIds: [...project.displayWorkspaceIds].filter(id => !project.workspaceIds.has(id)),
+              sessionIds: [...project.displaySessionIds].filter(id => !project.sessionIds.has(id)),
+            },
+          } : {}),
           ...(memberships === undefined ? {} : {
             memberships: {
               workspaceIds: [...project.workspaceIds],

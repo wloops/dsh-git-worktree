@@ -12,6 +12,7 @@
  */
 
 import { workingDirectoryPort } from '../deferred-worktree.js'
+import { sidebarRepositoryGroups } from './sidebar-repositories.js'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -73,20 +74,32 @@ export function createDshLookupPort(ctx: Context): SessionCheckoutLookupPort {
     return isSessionStoreLike(candidate) ? candidate : undefined
   }
 
+  const sidebarHeaders = async (): Promise<{ id: string; cwd?: string }[]> => {
+    const query = ctx.get('sessionQuery') as {
+      listSessions?(): Promise<readonly { header: { id: string; cwd?: string } }[]>
+    } | undefined
+    try {
+      return query?.listSessions ? (await query.listSessions()).map(item => item.header) : []
+    } catch {
+      // The optional historical catalog does not invalidate known Workspace membership.
+      return []
+    }
+  }
+
   return {
     getSessionWorkingDirectory: sessionId => {
       const session = sessions()?.get(sessionId)
       return session ? workingDirectoryPort(ctx)?.get(session as Session) : undefined
     },
+    getSidebarRepositoryGroups: async managedRoots => {
+      const workspaces = registry()?.list() ?? []
+      return sidebarRepositoryGroups(workspaces, await sidebarHeaders(), managedRoots)
+    },
     getSidebarMemberships: async (managedRoots) => {
       if (managedRoots.length === 0) return []
       const workspaces = registry()?.list() ?? []
-      const query = ctx.get('sessionQuery') as {
-        listSessions?(): Promise<readonly { header: { id: string; cwd?: string } }[]>
-      } | undefined
-      // Query headers, not transcript bodies or cached projection metadata.
       // A missing directory must not erase historical navigation identity.
-      const headers = query?.listSessions ? (await query.listSessions()).map(item => item.header) : []
+      const headers = await sidebarHeaders()
       return [...new Set(managedRoots)].map(managedRoot => {
         const matches = workspaces.filter(workspace => sameResolvedPath(workspace.path, managedRoot))
         return {

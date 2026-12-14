@@ -143,14 +143,17 @@ export function projectManagedWorkspaceSidebar(input: {
   }
   const localIds = new Set(input.topology.projects.map(project => project.project.id))
   for (const project of input.topology.projects) {
-    for (const id of project.memberships?.workspaceIds ?? []) claim(workspaceClaims, id, project.project.id)
-    for (const id of project.memberships?.sessionIds ?? []) claim(sessionClaims, id, project.project.id)
+    for (const membership of [project.memberships, project.displayMemberships]) {
+      for (const id of membership?.workspaceIds ?? []) claim(workspaceClaims, id, project.project.id)
+      for (const id of membership?.sessionIds ?? []) claim(sessionClaims, id, project.project.id)
+    }
   }
   for (const project of input.topology.projects) {
     const local = byWorkspace.get(project.project.id)
-    if (!local || !project.memberships) continue
+    if (!local || (!project.memberships && !project.displayMemberships)) continue
+    const managedSources = new Set(project.memberships?.workspaceIds)
     const sources = input.workspaces.filter(workspace =>
-      project.memberships!.workspaceIds.includes(workspace.workspaceId)
+      workspaceClaims.get(workspace.workspaceId)?.has(project.project.id)
       && workspaceClaims.get(workspace.workspaceId)?.size === 1
       && !localIds.has(workspace.workspaceId))
     const sourceIds = new Set(sources.map(workspace => workspace.workspaceId))
@@ -158,7 +161,8 @@ export function projectManagedWorkspaceSidebar(input: {
       && (input.sessions[task.ownerSessionId] || archived.has(task.ownerSessionId)))
     const candidates = new Set([
       ...sources.flatMap(workspace => [...workspace.sessionIds]),
-      ...project.memberships.sessionIds,
+      ...(project.memberships?.sessionIds ?? []),
+      ...(project.displayMemberships?.sessionIds ?? []),
       ...owners.map(task => task.ownerSessionId),
     ])
     for (const sessionId of candidates) {
@@ -182,7 +186,7 @@ export function projectManagedWorkspaceSidebar(input: {
       }
     }
     for (const source of sources) {
-      protectedWorkspaceIds.add(source.workspaceId)
+      if (managedSources.has(source.workspaceId)) protectedWorkspaceIds.add(source.workspaceId)
       if (byWorkspace.get(source.workspaceId)!.sessionIds.length === 0) hiddenWorkspaceIds.add(source.workspaceId)
     }
   }

@@ -54,7 +54,7 @@ Remote mount 的 disposer 由 Client effect 管理。Workspace Sidebar 先注册
 - 不支持该能力的旧 Host，以及需要初始化提交确认的空仓库，保留原有确认创建与草稿交接流程。
 - 文案沿用 `src/client/i18n.tsx` 与 `src/i18n/` 的中英文目录，规则见 [i18n.md](i18n.md)。
 - 样式沿用现有组件样式模块；`src/client/index.tsx` 通过 effect 插入带插件标识的 style，并在卸载时移除。
-- Workspace Sidebar 是带版本及 SHA-256 门禁的官方组件派生集成。修改前阅读 [UPSTREAM.md](../src/client/workspace-sidebar/UPSTREAM.md)，保留上游结构、授权边界与许可证说明。
+- Workspace Sidebar 通过公共 `sidebar.workspaces` 槽呈现插件列表。参照[集成说明](SIDEBAR-NATIVE-INTEGRATION.md)：分组只影响显示，操作必须使用真实 Session/Workspace ID；不接管官方服务，也不按版本或产物指纹分支。
 
 ## 4. 构建与包配置
 
@@ -103,6 +103,6 @@ pnpm run check:publish
 pnpm exec vitest run tests/client-bundle.test.ts
 ```
 
-Preflight、恢复和 Sidebar 另有对应的 `tests/client-*.test.*`，涉及这些行为时补充相关测试。Sidebar 上游升级还必须遵循 `UPSTREAM.md` 的兼容性验证要求。
+Preflight、恢复和 Sidebar 另有对应的 `tests/client-*.test.*`，涉及这些行为时补充相关测试。Sidebar 上游升级应验证公共接口、槽位选取和卸载回退，不以依赖版本或构建指纹代替运行验证。
 
 实际 Harness 中检查：新会话开关与确认、Header/Manager、Review 卡与 dock、Workspace Sidebar、语言切换，以及插件启停后的清理。自动化测试不等同于真实浏览器验证；交付时应区分已执行与未执行的检查。完整发布门禁以 [RELEASE.md](RELEASE.md) 为准。

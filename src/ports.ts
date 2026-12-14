@@ -36,10 +36,20 @@ export interface SidebarDirectoryMembership {
   sessionIds: string[]
 }
 
+/** Display-only verified sibling accounts. Paths never leave the Host boundary. */
+export interface SidebarRepositoryGroup {
+  project: { id: string; name: string }
+  managedRoots: string[]
+  workspaceIds: string[]
+  sessionIds: string[]
+}
+
 export interface SessionCheckoutLookupPort {
   getSessionWorkingDirectory?(sessionId: string): string | undefined
   /** Read-only navigation evidence; never used to authorize a checkout operation. */
   getSidebarMemberships?(managedRoots: readonly string[]): Promise<SidebarDirectoryMembership[]>
+  /** Does not affect ownership, managed badges, or mutation authorization. */
+  getSidebarRepositoryGroups?(managedRoots: readonly string[]): Promise<SidebarRepositoryGroup[]>
   getSession(sessionId: string): SessionCheckoutSessionRecord | undefined
   getProject(projectId: string): SessionCheckoutProjectRecord | undefined
 }

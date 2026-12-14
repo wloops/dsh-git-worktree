@@ -1,18 +1,18 @@
 # Harness compatibility / Harness 兼容性
 
-> 当前开发版仅声明 DSH peer 最低版本 `>=0.2.1-rc.2`，由 DSH 判断是否可加载。开发依赖和内嵌侧栏来源继续精确锁定。安装许可不等于已验收；不启用 `includePrerelease` 的通用 SemVer 工具可能排除其他核心版本的预发布。下方精确 peer 描述为历史记录。
+> 当前开发版仅声明 DSH peer 最低版本 `>=0.2.1-rc.2`，由 DSH 判断是否可加载。开发依赖锁定不参与侧栏运行时判断。安装许可不等于已验收；不启用 `includePrerelease` 的通用 SemVer 工具可能排除其他核心版本的预发布。下方精确 peer 描述为历史记录。
 
-> Development builds declare only the DSH peer floor `>=0.2.1-rc.2` and leave loading compatibility to DSH. Build dependencies and embedded Browser sources remain exact. Installation permission is not acceptance evidence; general SemVer tools without `includePrerelease` may exclude prereleases on other cores. Exact peer constraints below are historical.
+> Development builds declare only the DSH peer floor `>=0.2.1-rc.2` and leave loading compatibility to DSH. Development dependency pins do not select the sidebar at runtime. Installation permission is not acceptance evidence; general SemVer tools without `includePrerelease` may exclude prereleases on other cores. Exact peer constraints below are historical.
 
 [中文](#中文) · [English](#english)
 
 ## 中文
 
-### 官方原生集成迁移
+### 当前开发版：侧栏聚合
 
-聚合按宿主 Workspace 客户端产物选择派生，不再按 DSH 版本号筛选。产物与已验证来源不匹配时保留官方列表，按实际声明的公共 Slot 挂载 Worktree 标记，不接管 Provider，也不改全局数据。完整聚合仍非官方原生能力，接口提案见 [长期集成说明](SIDEBAR-NATIVE-INTEGRATION.md)。
+插件在公共 `sidebar.workspaces` 位置呈现原项目及同一 Git 仓库的 Local、Worktree 会话；不识别版本号或构建指纹，也不替换官方 Workspace 服务。缺少所需接口时保留官方列表；目录归属无法证明时保留原分组。见[集成说明](SIDEBAR-NATIVE-INTEGRATION.md)。以下旧版侧栏适配只作为历史记录。
 
-### 开发版：0.2.2-rc.3 侧栏适配
+### 历史：0.2.2-rc.3 侧栏适配
 
 已核对该版本运行中的 `sidebar.workspaces`、Client Service 和官方 Workspace 实现：公开扩展仍是行装饰与菜单，未开放会话聚合所需的列表投影。新增独立的 `modern-022-rc3` 精确派生，保留新版列表、搜索和菜单，在展示层将托管会话归入原项目，不更改 Session ID 或持久工作区归属。未识别的版本继续走原生装饰回退，不猜测兼容。
 
@@ -82,7 +82,7 @@
 
 **该验证仅覆盖源码兼容性**：验证期间未启动正式/隔离 DSH Profile，未完成 `0.2.1-rc.2` 浏览器、真实 AI、桌面或 Windows 全流程；旧版本的浏览器证据不可转用为新版本验收。唯一 skipped 是 Windows 专用长路径测试。确切命令、根因和审查入口见 [0.2.1-rc.2 报告](compatibility/0.2.1-rc.2.md)，机器结果见 [JSON](compatibility/0.2.1-rc.2-validation.json)。
 
-### 三种版本约束不要混淆（当前源码）
+### 三种版本约束不要混淆（历史：0.2.1-rc.2 适配时）
 
 1. **开发基线**：DSH 开发依赖精确为 `0.2.1-rc.2`；Cordis `4.0.5`、loader `1.0.6`、include `1.0.10`、schemastery `3.18.5`。旧 alpha/next Browser 别名仅用于构建来源门禁，不是私有 Host singleton。
 2. **安装声明**：当前 DSH peers（含 locale）精确为 `0.2.1-rc.2`，Cordis peer 为 `~4.0.5`，loader 为 `~1.0.6`。这是 package.json 的安装声明，不是所有 peer patch 版本的运行时证明。`0.9.3` 历史上的多数 DSH `^0.1.2-rc.1` 与 locale `0.1.2-rc.1 || 0.1.7-rc.2` 不再是当前声明；历史记录仍保留。官方 Profile 由 Host 提供运行时，不能为了消除 peer 警告补装另一套 singleton。
@@ -100,6 +100,8 @@
 本轮没有足够证据要求已经正常使用 `0.1.5-rc.1` 的用户降级，也没有足够证据宣布所有新版本完全兼容。完整检测证据与限制见 [2026-09-11 检测报告](compatibility/2026-09-11.md)。
 
 ## English
+
+The development sidebar uses the public `sidebar.workspaces` slot and the official Workspace and Session services. It groups Local and linked Worktree sessions without a version or build-fingerprint allowlist. If the public interfaces are unavailable, the official list stays in place. The adaptations below are historical.
 
 ### Historical: 0.12.1 / 0.2.1-rc.5 sidebar adaptation
 

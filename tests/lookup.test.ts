@@ -97,3 +97,13 @@ test('sidebar identity includes empty cleaned workspaces and cold headers, witho
   expect(await lookup.getSidebarMemberships!([root])).toEqual([{ managedRoot: root, workspaceIds: ['cleaned'], sessionIds: ['cold'] }])
   expect(lookup.getSession('cold')).toBeUndefined()
 })
+
+test('sidebar retains known Workspace memberships if the optional historical query is unavailable', async () => {
+  const root = resolve('fixtures', 'managed-root')
+  const base = contextOf([workspace('managed', root, ['live'])])
+  const ctx = { get: (name: string) => name === 'sessionQuery' ? {
+    listSessions: async () => { throw new Error('catalog unavailable') },
+  } : base.get(name) } as unknown as Context
+  const lookup = createDshLookupPort(ctx)
+  expect(await lookup.getSidebarMemberships!([root])).toEqual([{ managedRoot: root, workspaceIds: ['managed'], sessionIds: ['live'] }])
+})

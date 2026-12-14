@@ -17,7 +17,7 @@ interface LaunchSession {
 }
 interface LaunchAgent { id: string; session: LaunchSession }
 interface Options {
-  supported(): boolean
+  supported(session: LaunchSession): boolean
   append(session: LaunchSession, data: LaunchRecord): void
   ensureTarget(agent: LaunchAgent, onCreating: () => void): Promise<string | undefined>
   enter(agent: LaunchAgent, root: string, signal: AbortSignal): Promise<void>
@@ -53,7 +53,7 @@ export class DeferredWorktree {
   }
 
   state(agent: LaunchAgent): DeferredWorktreeState {
-    const supported = this.options.supported() && typeof agent.session.eventAt === 'function'
+    const supported = this.supports(agent.session)
     const state = typeof agent.session.eventAt === 'function' ? this.read(agent.session) : { requested: false, started: false }
     return {
       supported, requested: state.requested, locked: state.started,
@@ -63,8 +63,12 @@ export class DeferredWorktree {
     }
   }
 
+  private supports(session: LaunchSession): boolean {
+    return typeof session.eventAt === 'function' && this.options.supported(session)
+  }
+
   update(agent: LaunchAgent, requested: boolean): DeferredWorktreeState {
-    if (!this.options.supported()) throw new Error(hostMessage('deferredUnsupported'))
+    if (!this.supports(agent.session)) throw new Error(hostMessage('deferredUnsupported'))
     const state = this.read(agent.session)
     if (state.started) throw new Error(hostMessage('deferredLocked'))
     this.options.append(agent.session, { requested, started: false })
@@ -126,13 +130,38 @@ export function workingDirectoryPort(ctx: Context): WorkingDirectoryPort | undef
   return typeof value?.get === 'function' && typeof value.set === 'function' ? value as WorkingDirectoryPort : undefined
 }
 
+type LaunchRecordWriter = (session: LaunchSession, type: typeof RECORD, data: LaunchRecord) => void
+
+function recordWriter(ctx: Context, session: LaunchSession): LaunchRecordWriter | undefined {
+  // The writer accesses private Session state: use the exact loaded module
+  // that owns this Session, not a separately resolved copy of SessionStore.
+  const loader = ctx.get?.('loader')
+  if (loader) {
+    for (const entry of loader.entries()) {
+      if (entry.options.name !== '@deepseek-ai/dsh-session-store') continue
+      const runtime = entry.moduleNamespace as { Session?: unknown; appendPluginRecord?: LaunchRecordWriter } | undefined
+      if (typeof runtime?.Session === 'function' && session instanceof runtime.Session
+        && typeof runtime.appendPluginRecord === 'function') return runtime.appendPluginRecord
+    }
+  }
+  if (typeof sessionRuntime.Session === 'function' && session instanceof sessionRuntime.Session
+    && typeof sessionRuntime.appendPluginRecord === 'function') {
+    const append = sessionRuntime.appendPluginRecord
+    return (target, type, data) => { append(target as Session, type, data) }
+  }
+}
+
 export function mountDeferredWorktree(
   ctx: Context,
   ensureTarget: (agent: Agent, onCreating: () => void) => Promise<string | undefined>,
 ): DeferredWorktree {
   const controller = new DeferredWorktree({
-    supported: () => workingDirectoryPort(ctx) !== undefined && typeof sessionRuntime.appendPluginRecord === 'function',
-    append: (session, data) => { sessionRuntime.appendPluginRecord(session as Session, RECORD, data) },
+    supported: session => workingDirectoryPort(ctx) !== undefined && recordWriter(ctx, session) !== undefined,
+    append: (session, data) => {
+      const append = recordWriter(ctx, session)
+      if (!append) throw new Error(hostMessage('deferredUnsupported'))
+      append(session, RECORD, data)
+    },
     ensureTarget: (agent, onCreating) => ensureTarget(agent as Agent, onCreating),
     enter: async (agent, root, signal) => {
       const directory = workingDirectoryPort(ctx)
@@ -143,7 +172,8 @@ export function mountDeferredWorktree(
   const holds = new WeakSet<Session>()
   const lifetime = new AbortController()
   ctx.effect(() => () => { lifetime.abort() })
-  ctx.on('agent/inbox/inserted', ({ agent }) => {
+  ctx.on('agent/inbox/inserted', ({ agent, message }) => {
+    if (!agent.inbox.nextTurn.some(queued => queued.id === message.id)) return
     if (!controller.state(agent).requested || holds.has(agent.session)) return
     controller.lock(agent)
     holds.add(agent.session)
