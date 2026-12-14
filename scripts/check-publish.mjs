@@ -76,18 +76,13 @@ const patch = readFileSync(patchPath, 'utf8')
 if (!patch.includes('- insert:') || !patch.includes(`name: ${manifest.name}`)) {
   fail(`${patchRel} must insert one plugin row named ${manifest.name}`)
 }
-const { WORKSPACE_PROVIDER_CONDITION } = await import(pathToFileURL(resolve(root, 'lib/workspace-provider-lifecycle.js')).href)
-if (!/- id: ui-workspace\s+name: ['"]?@deepseek-ai\/dsh-client-ui-workspace['"]?\s+disabled: !!js /u.test(patch)
-  || !patch.includes(`disabled: !!js ${JSON.stringify(WORKSPACE_PROVIDER_CONDITION)}`)) {
-  fail(`${patchRel} must share the conditional Workspace selection used by the Host lifecycle`)
+if (/disabled:|worktreeWorkspaceProvider/u.test(patch) || patch.includes('@deepseek-ai/dsh-client-ui-workspace')) {
+  fail(`${patchRel} must mount only this plugin and leave the official Workspace provider untouched`)
 }
-if (manifest.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-ui-workspace')) {
-  fail('dsh.client.inject must not request the disabled official ui-workspace Client module')
+if (!manifest.dsh?.client?.inject?.includes('@deepseek-ai/dsh-client-ui-workspace')) {
+  fail('dsh.client.inject must retain the official ui-workspace Client module')
 }
-if (!manifest.files?.includes('NOTICE') || !existsSync(resolve(root, 'NOTICE'))) {
-  fail('the official Workspace Client derivative requires a published NOTICE')
-}
-ok(`Host mount patch ${patchRel} replaces official ui-workspace with one gated derivative`)
+ok(`Host mount patch ${patchRel} leaves official Workspace services active`)
 
 // 3. Every package export must exist and be included in the tarball.
 const exportsMap = manifest.exports
@@ -226,13 +221,15 @@ try {
 if (!clientExports || typeof clientExports.apply !== 'function' || !Array.isArray(clientExports.inject)) {
   fail('client bundle factory did not return apply + inject')
 }
-if (!clientExports.inject.includes('remoteAccess')) fail('client bundle must inject the official remoteAccess service')
 if (!clientExports.inject.includes('remote')) fail('client bundle must inject the official Remote service before $mount')
 if (clientExports.inject.includes('remote.directoryPicker')) fail('client bundle entry must not wait for the directory-picker Remote: its provider entry waits for uiWorkspace, so requiring it here deadlocks the 0.2.x web boot')
-if (!clientSource.includes("'remote.directoryPicker'") && !clientSource.includes('"remote.directoryPicker"')) fail('client bundle must resolve the directory-picker lazily at call time through the managed context (deferred facade)')
-if (clientExports.inject.includes('conversation')) fail('client bundle root must not wait for conversation: uiConversation depends on the uiWorkspace restored by this plugin')
-if (clientExports.inject.includes('connection')) fail('client bundle root must keep connection-dependent Worktree views in the deferred child fiber')
-ok(`${clientRel} registers ${manifest.name} through the browser ModuleLoader contract without a uiWorkspace/uiConversation boot cycle`)
+if (clientSource.includes('virtual:dsh-official-workspace-client')) {
+  fail('client bundle must not embed or route between historical Workspace factories')
+}
+if (!clientSource.includes('sidebar.workspaces')) fail('client bundle must register the plugin Browser in the public sidebar.workspaces slot')
+if (clientExports.inject.includes('conversation')) fail('client bundle root must keep conversation-dependent views in a child fiber')
+if (clientExports.inject.includes('connection')) fail('client bundle root must keep connection-dependent views in a child fiber')
+ok(`${clientRel} registers ${manifest.name} through the public sidebar slot without owning uiWorkspace`)
 
 // 7. Release CI and npm's prepublish lifecycle require committed source identity;
 // local review builds intentionally run against a dirty managed Worktree.

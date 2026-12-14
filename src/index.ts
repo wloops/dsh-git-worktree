@@ -170,8 +170,6 @@ import { createDshGitPort } from './adapters/git.js'
 import { DEFAULT_GIT_TIMEOUT_MS, MAX_GIT_TIMEOUT_MS, validateGitTimeouts, type GitTimeoutOptions } from './adapters/git-options.js'
 import { createNodeFilesPort } from './adapters/files.js'
 import { AtomicJsonCheckoutRegistry } from './adapters/registry.js'
-import { mountWorkspaceProviderLifecycle } from './workspace-provider-lifecycle.js'
-import { resolveWorkspaceClientFlavor } from './host-compat.js'
 import { createDshLookupPort } from './adapters/lookup.js'
 import { createSessionCheckoutApplyEngine } from './session-checkout-apply.js'
 import { createSessionCheckoutModule } from './session-checkout-module.js'
@@ -245,7 +243,6 @@ export async function apply(ctx: Context, config: { stateDir?: string } & GitTim
     const launch = await module.createDeferredTarget(agent.id, onCreating)
     return launch.managedRoot
   })
-  const workspaceClientFlavor = resolveWorkspaceClientFlavor(ctx)
   new WorktreeConsoleService(ctx, createWorktreeConsoleControlPlane({
     module,
     lookup,
@@ -253,17 +250,11 @@ export async function apply(ctx: Context, config: { stateDir?: string } & GitTim
     registry,
     git,
     reviewDiff: createGitWorktreeReviewDiffReader(projectSkills),
-  }), deferred, workspaceClientFlavor)
+  }), deferred)
 
   registerTools(ctx, module)
   registerWorktreeCommand(ctx, module)
   registerSessionTargetContext(ctx, module)
-
-  // Elected last and synchronously: the service provide below flips the
-  // conditional patch so any not-yet-started official Workspace entry stays
-  // out of the Web module graph, while the fire-and-forget reconciliation
-  // stops one that raced ahead without holding activation hostage.
-  mountWorkspaceProviderLifecycle(ctx, workspaceClientFlavor)
 
   // Startup recovery plus periodic expiry of retained worktrees. cordis's
   // typed Events map omits the runtime 'ready' event; the events service's

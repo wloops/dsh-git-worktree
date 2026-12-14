@@ -1,4 +1,8 @@
-## Native migration boundary
+# Historical Workspace Browser integration (retired)
+
+This file records past release behavior. The current Browser uses the public slot without an embedded factory, version allowlist or Host provider election. See [the current integration](../../../docs/SIDEBAR-NATIVE-INTEGRATION.md).
+
+## Historical native migration boundary
 
 Unknown Hosts now use `native.tsx` to contribute ambient Worktree identity/state through public trailing and hover declaration lifetimes. This branch owns no Browser, service, Controller source, menu, or Session binding and performs no version test. It shares pure task selection with the projection model, coalesces topology reads, ignores stale/disposed responses and withdraws metadata on failure. Known derivative paths remain unchanged to preserve aggregation and constant tag placement until an upstream presentation-projection/identity contract exists. See `docs/SIDEBAR-NATIVE-INTEGRATION.md`: this is a staged migration, not completion of native aggregation. Do not replace the missing contract with mutable ledger entries, global source rewriting or a second official apply.
 

@@ -308,6 +308,51 @@ describe('Worktree Console Host control plane', () => {
     expect(result.ok && result.value.projects[0]?.tasks).toHaveLength(1)
   })
 
+  it('emits standalone verified siblings as display-only without inventing managed tasks', async () => {
+    const { control } = plane(readyRecord(), {
+      registry: { read: () => ({ version: 2, revision: 1, sessionBindings: {}, managedCheckouts: {} }), write: vi.fn() },
+      lookup: {
+        ...lookupDouble(),
+        getSidebarRepositoryGroups: async () => [{ project: { id: 'local-account', name: 'Local' }, managedRoots: [], workspaceIds: ['manual'], sessionIds: ['ordinary'] }],
+      },
+    })
+    const result = await control.sidebarTopology()
+    expect(result.ok && result.value.projects).toEqual([{
+      project: { id: 'local-account', name: 'Local' }, tasks: [],
+      displayMemberships: { workspaceIds: ['manual'], sessionIds: ['ordinary'] },
+    }])
+  })
+
+  it('merges verified repository display groups while keeping managed evidence distinct', async () => {
+    const { control } = plane(readyRecord(), {
+      lookup: {
+        ...lookupDouble(),
+        getSidebarMemberships: async () => [{ managedRoot: '/managed', workspaceIds: ['managed-account'], sessionIds: ['target-session'] }],
+        getSidebarRepositoryGroups: async () => [{ project: { id: 'real-local', name: 'Local' }, managedRoots: ['/managed'], workspaceIds: ['manual', 'managed-account'], sessionIds: ['ordinary', 'target-session'] }],
+      },
+    })
+    const result = await control.sidebarTopology()
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.value.projects).toHaveLength(1)
+    expect(result.value.projects[0]).toMatchObject({
+      project: { id: 'real-local', name: 'Local' },
+      memberships: { workspaceIds: ['managed-account'], sessionIds: ['target-session'] },
+      displayMemberships: { workspaceIds: ['manual'], sessionIds: ['ordinary'] },
+      tasks: [{ checkoutId: 'checkout-1', ownerSessionId: 'target-session' }],
+    })
+    expect(JSON.stringify(result)).not.toContain('/managed')
+  })
+
+  it('preserves registry topology if optional repository discovery fails', async () => {
+    const { control } = plane(readyRecord(), {
+      lookup: { ...lookupDouble(), getSidebarRepositoryGroups: async () => { throw new Error('unavailable') } },
+    })
+    const result = await control.sidebarTopology()
+    expect(result.ok && result.value.projects[0]?.project.id).toBe('project-1')
+    expect(result.ok && result.value.projects[0]?.tasks).toHaveLength(1)
+  })
+
   it('projects a cleaned delivered owner even though its immutable Workspace path is temporarily absent', async () => {
     const delivered = readyRecord()
     delivered.phase = 'discarded'

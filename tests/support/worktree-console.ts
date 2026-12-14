@@ -150,7 +150,7 @@ export function createWorktreeConsoleAdapterFixture(stateful = false): WorktreeC
   const adapter: WorktreeConsoleAdapter = {
     async sidebarTopology() {
       record('sidebarTopology', {})
-      return outcome({ projects: [], workspaceClientFlavor: 'legacy' })
+      return outcome({ projects: [] })
     },
     async current(request: WorktreeConsoleCurrentRequest): Promise<WorktreeConsoleOutcome<WorktreeConsoleCurrentResponse>> {
       record('current', request)
