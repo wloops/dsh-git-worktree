@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import type { ComponentProps, ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { ClientI18nProvider } from '../src/client/i18n.js'
 import { ManagedOfficialWorkspaceBrowser, projectWorkspaceOrderActions, registerManagedWorkspaceSidebar } from '../src/client/workspace-sidebar/index.js'
 import { WORKTREE_REVIEW_REFRESH_EVENT } from '../src/client/review-console/status-events.js'
@@ -103,11 +103,32 @@ describe('actual previous Workspace Browser', () => {
     expect(view.container.querySelector('[class$="_treeNav"]')).toBe(list)
   })
 
+  test('retains real account keys without repeating the write when retention updates the shared view store', async () => {
+    const f = fixture()
+    const state = { groupBy: 'workspace', orderBy: 'manual', groupExpansion: { main: true }, sessionOrderByAccount: {} }
+    let update!: (value: Record<string, string[]>) => void
+    const retainAccountKeys = vi.fn((_keys: readonly string[]) => {
+      if (retainAccountKeys.mock.calls.length <= 8) update({})
+    })
+    const sharedActions = { ...f.props.actions, retainAccountKeys }
+    function HostStore() {
+      const [saved, setSaved] = useState<Record<string, string[]>>({})
+      update = setSaved
+      return <ManagedOfficialWorkspaceBrowser {...f.props} actions={sharedActions}
+        useStore={select({ ...state, sessionOrderByAccount: saved }) as typeof f.props.useStore} />
+    }
+    render(<ClientI18nProvider language="en"><HostStore /></ClientI18nProvider>)
+    await waitFor(() => expect(screen.queryByText('Manual checkout')).toBeNull())
+    expect(retainAccountKeys).toHaveBeenCalledTimes(2)
+    expect(retainAccountKeys.mock.lastCall?.[0]).toEqual(expect.arrayContaining(['main', 'manual-root', 'managed-root']))
+    const count = retainAccountKeys.mock.calls.length
+    act(() => update({ main: ['local'] }))
+    expect(retainAccountKeys).toHaveBeenCalledTimes(count)
+  })
+
   test('never writes a projected order into a different real workspace', () => {
     const native = actions()
     const order = projectWorkspaceOrderActions(native, workspaces.items as never, { 'manual-root': ['manual'], 'managed-root': ['owner'] })
-    order.retainAccountKeys(['main'])
-    expect(native.retainAccountKeys).toHaveBeenCalledWith(['main', 'manual-root', 'managed-root'])
     order.setSessionOrder('main', ['owner', 'local', 'manual'], { main: ['owner', 'local', 'manual'] })
     expect(native.setSessionOrder).toHaveBeenCalledWith('main', ['local'], { main: ['local'], 'manual-root': ['manual'], 'managed-root': ['owner'] })
   })

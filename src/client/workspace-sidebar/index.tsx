@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { WorkspaceBrowser } from 'virtual:dsh-workspace-browser-legacy'
@@ -13,7 +13,6 @@ const DIRECTORY = 'sidebar.workspaces.directoryFlow'
 const QUICK_ACTIONS = 'sidebar.workspaces.session.row.action'
 const PRIVATE_DIRECTORY = 'worktree.sidebar.directoryFlow'
 const PRIVATE_QUICK_ACTIONS = 'worktree.sidebar.quickActions'
-const OFFICIAL_MODULE = '@deepseek-ai/dsh-client-ui-workspace'
 const EMPTY_TOPOLOGY: WorktreeSidebarTopologyResponse = { projects: [] }
 const EMPTY_ORDER: AccountOrders = {}
 const FLAT = '__flat_session_order__'
@@ -52,8 +51,6 @@ interface Injected extends Record<string, unknown> { hooks?: Record<string, unkn
 interface SlotEntry {
   component: ComponentType<Record<string, unknown>>
   options: { id?: string; order?: number; priority?: number }
-  module?: string
-  registrant?: string
   inject?: (actions?: unknown) => Injected
   children?: Readonly<Record<string, unknown>>
   store?: object
@@ -143,7 +140,6 @@ export function projectWorkspaceOrderActions(
   )
   return {
     ...actions,
-    retainAccountKeys: keys => actions.retainAccountKeys([...new Set([...keys, ...members.keys()])]),
     setOrderBy: (mode, orders) => actions.setOrderBy(mode, realOrders(orders)),
     syncSessionOrders: orders => {
       const changed = Object.fromEntries(Object.entries(realOrders(orders)).filter(([key, ids]) => {
@@ -201,6 +197,12 @@ export function ManagedOfficialWorkspaceBrowser({ adapter, originalDirectory, ..
     return { ...sessions, byId, ids: sessions.ids.filter(id => !projection.suppressedSessionIds.has(id)) }
   }, [projection, sessions])
   const actions = useMemo(() => projectWorkspaceOrderActions(props.actions, workspaces.items, saved), [props.actions, workspaces.items, saved])
+  const retain = props.actions.retainAccountKeys
+  // The Browser calls this in an effect. Retaining keys writes the order store,
+  // so this callback must not change when the saved order does.
+  const retainAccountKeys = useCallback((keys: readonly string[]) => {
+    retain([...new Set([...keys, ...workspaces.items.map(row => String(row.workspaceId))])])
+  }, [retain, workspaces.items])
   const blockedWorkspace = (id: string) => !ready || projection.protectedWorkspaceIds.has(id)
   const safeTarget = (target?: Target): Target | undefined => {
     if (target?.kind === 'workspace' && target.value.workspaceId && blockedWorkspace(target.value.workspaceId)) return
@@ -213,7 +215,7 @@ export function ManagedOfficialWorkspaceBrowser({ adapter, originalDirectory, ..
     {...props}
     useWorkspaces={(select: (state: WorkspaceSnapshot) => unknown) => select(visibleWorkspaces)}
     useSessions={(select: (state: SessionListState) => unknown) => select(visibleSessions)}
-    actions={actions}
+    actions={{ ...actions, retainAccountKeys }}
     useDirectoryFlow={(select: (occupied: boolean) => unknown) => select(originalDirectory)}
     useContextMenu={() => {
       const bindings = props.useContextMenu()
@@ -281,12 +283,11 @@ function registerManagedMenu(menus: ContextMenus) {
   })
 }
 
-function belongsToOfficialWorkspace(entry: SlotEntry): boolean {
-  return (entry.module ?? entry.registrant) === OFFICIAL_MODULE
-}
-function isOfficialBrowser(entry: SlotEntry): entry is SlotEntry & Required<Pick<SlotEntry, 'inject' | 'store' | 'locale'>> {
-  return belongsToOfficialWorkspace(entry) && typeof entry.inject === 'function' && !!entry.store
-    && typeof entry.locale === 'string' && !!entry.children && Object.hasOwn(entry.children, DIRECTORY)
+function isStockBrowser(entry: SlotEntry): entry is SlotEntry & Required<Pick<SlotEntry, 'inject' | 'store' | 'locale'>> {
+  // The ledger lets exactly one entry declare the stock directory seat.
+  // The registrant is diagnostic metadata and can be an unnamed root fiber.
+  return typeof entry.inject === 'function' && !!entry.store && typeof entry.locale === 'string'
+    && !!entry.children && Object.hasOwn(entry.children, DIRECTORY)
 }
 
 export function registerManagedWorkspaceSidebar(ctx: SidebarContext, adapter: WorktreeConsoleAdapter): void {
@@ -311,10 +312,10 @@ export function registerManagedWorkspaceSidebar(ctx: SidebarContext, adapter: Wo
         queueMicrotask(() => {
           queued = false
           if (!active) return
-          const stock = slots.entries(BROWSER).find(isOfficialBrowser)
+          const stock = slots.entries(BROWSER).find(isStockBrowser)
           const nextDirectory = slots.entriesOfSlot(DIRECTORY)[0]
-          const nextQuick = slots.entriesOfSlot(QUICK_ACTIONS).filter(entry => belongsToOfficialWorkspace(entry)
-            && (entry.options.id === 'pin' || entry.options.id === 'archive') && !entry.children && !entry.store)
+          const nextQuick = slots.entriesOfSlot(QUICK_ACTIONS).filter(entry =>
+            (entry.options.id === 'pin' || entry.options.id === 'archive') && !entry.children && !entry.store)
           if (stock === original && nextDirectory === directory && quick.length === nextQuick.length && quick.every((entry, i) => entry === nextQuick[i])) return
           dispose?.()
           dispose = undefined

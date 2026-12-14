@@ -68,7 +68,10 @@ describe('built plugin-owned Workspace Browser artifact', () => {
     expect(client.inject).not.toContain('connection')
   })
 
-  test('mounts its public sidebar slot with official navigation and leaves official service ownership intact on disposal', async () => {
+  test.each([
+    { label: 'named', identity: { module: '@deepseek-ai/dsh-client-ui-workspace' } },
+    { label: 'anonymous', identity: { registrant: 'root' } },
+  ])('mounts with a $label stock sidebar and leaves official navigation intact on disposal', async ({ identity }) => {
     const client = executeBundle().factory(platformRequire)
     const gateway = loadOfficialBrowserClient('@deepseek-ai/dsh-api-gateway')
     const ctx = new Context()
@@ -91,16 +94,19 @@ describe('built plugin-owned Workspace Browser artifact', () => {
     })
     const nativeDescriptor = { name: 'sidebar.workspaces', priority: 0 }
     const renderNativeSidebar = () => null
-    const nativeEntry = { module: '@deepseek-ai/dsh-client-ui-workspace', component: renderNativeSidebar, options: { priority: 0 },
+    const nativeEntry = { ...identity, component: renderNativeSidebar, options: { priority: 0 },
       inject: () => ({ hooks: {} }), store: {}, locale: 'workspace', children: { 'sidebar.workspaces.directoryFlow': {} } }
+    const unrelatedEntry = { ...nativeEntry, store: {}, children: { 'third-party.directoryFlow': {} } }
+    const pin = { ...identity, component: () => null, options: { id: 'pin' }, inject: () => ({ hooks: {} }), locale: 'workspace' }
+    const extra = { ...pin, options: { id: 'unrelated' } }
     registrations.set(nativeDescriptor, renderNativeSidebar)
     class SlotsFixture extends Service {
       constructor() { super(ctx, 'slots') }
       inject(name: string, callback: () => () => void) { return this.ctx.effect(callback, name) }
       register(descriptor: object, component: unknown) { return register(descriptor, component) }
       provideRoot() {}
-      entries(name: string) { return name === 'sidebar.workspaces' ? [nativeEntry] : [] }
-      entriesOfSlot() { return [] }
+      entries(name: string) { return name === 'sidebar.workspaces' ? [unrelatedEntry, nativeEntry] : [] }
+      entriesOfSlot(name: string) { return name === 'sidebar.workspaces.session.row.action' ? [pin, extra] : [] }
       subscribe() { return () => {} }
     }
     new SlotsFixture()
@@ -126,6 +132,8 @@ describe('built plugin-owned Workspace Browser artifact', () => {
       expect(ctx.get('uiWorkspace')).toBe(officialNavigation)
       const descriptors = register.mock.calls.map(([descriptor]) => descriptor)
       expect(descriptors.filter((descriptor: any) => descriptor.name === 'sidebar.workspaces')).toHaveLength(1)
+      expect(register).toHaveBeenCalledWith(expect.objectContaining({ name: 'worktree.sidebar.quickActions', id: 'pin' }), pin.component)
+      expect(descriptors).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: 'unrelated' })]))
       expect(descriptors).not.toEqual(expect.arrayContaining([
         expect.objectContaining({ name: 'conversation.hero.workspace' }),
       ]))
