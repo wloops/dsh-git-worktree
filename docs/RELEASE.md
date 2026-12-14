@@ -6,17 +6,16 @@
 
 ```bash
 pnpm run typecheck
-pnpm test
-pnpm run check:sidebar-version
 pnpm run build
-pnpm run check:publish
-pnpm pack --dry-run
+pnpm run check:publish:release
+pnpm test
+npm pack --dry-run
 ```
 
 当前 `check-publish` 断言：
 
-- `cordis.patch.yml` 存在、会进入 tarball，禁用原官方 `ui-workspace` row，并插入本包 Host row；
-- 锁定的官方 Workspace Client 版本与 SHA-256 未漂移，`NOTICE` 会进入 tarball；
+- `cordis.patch.yml` 存在、会进入 tarball，在保留官方 Workspace 服务的前提下插入本包 Host row；
+- `NOTICE` 会进入 tarball；派生侧栏的构建测试验证渲染器来源和样式归属，运行时不比较 Host 版本、构建指纹或模块名；
 - `package.json.exports` 的每个 default/types/path target 都真实存在且受 `files` 覆盖；
 - Host `lib/index.js` 命名导出 `apply` 与 `inject`；
 - `dsh.client` 声明 Web 平台和 client injection；
