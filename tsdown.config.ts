@@ -1,8 +1,10 @@
+import { workspaceBrowserLegacyPlugin } from './scripts/workspace-sidebar-upstream-022-rc3.mjs'
 import { defineConfig } from 'tsdown'
 
 const CLIENT_PLUGIN_ID = 'dsh-git-worktree'
 
 export default defineConfig({
+  plugins: [workspaceBrowserLegacyPlugin()],
   name: 'dsh-git-worktree-client',
   entry: { client: 'src/client/console-remote/index.ts' },
   outDir: 'lib',

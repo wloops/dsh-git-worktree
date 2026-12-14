@@ -35,7 +35,7 @@ describe('Workspace sidebar client routing', () => {
     expect(ctx.remote.$mount).toHaveBeenCalledOnce()
     expect(ctx.effect.mock.calls[0]?.[0]()).toBe(disposeRemote)
     expect(ctx.inject.mock.calls.map(([deps]) => deps)).toEqual([
-      ['workspaces', 'sessions', 'uiWorkspace', 'locale'], ['conversation', 'uiWorkspace'],
+      ['workspaces', 'sessions', 'uiWorkspace', 'locale', 'contextMenus'], ['conversation', 'uiWorkspace'],
     ])
     const adapter = expect.objectContaining({ sidebarTopology: spies.topology })
     expect(ctx.provide.mock.calls).toEqual([['worktreeConsole', adapter]])

@@ -1,6 +1,6 @@
 # Historical Workspace Browser integration (retired)
 
-This file records past release behavior. The current Browser uses the public slot without an embedded factory, version allowlist or Host provider election. See [the current integration](../../../docs/SIDEBAR-NATIVE-INTEGRATION.md).
+This file records past release behavior. The current sidebar uses the same 0.2.2-rc.3-derived rendering code, but uses the public slot alongside the official navigation service, without a runtime version allowlist or Host provider election. See [the current integration](../../../docs/SIDEBAR-NATIVE-INTEGRATION.md).
 
 ## Historical native migration boundary
 

@@ -1,7 +1,9 @@
+import { workspaceBrowserLegacyPlugin } from './scripts/workspace-sidebar-upstream-022-rc3.mjs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
+  plugins: [workspaceBrowserLegacyPlugin()],
   resolve: {
     alias: {
       '@deepseek-ai/dsh-client-ui-primitives': fileURLToPath(

@@ -54,7 +54,7 @@ Remote mount 的 disposer 由 Client effect 管理。Workspace Sidebar 先注册
 - 不支持该能力的旧 Host，以及需要初始化提交确认的空仓库，保留原有确认创建与草稿交接流程。
 - 文案沿用 `src/client/i18n.tsx` 与 `src/i18n/` 的中英文目录，规则见 [i18n.md](i18n.md)。
 - 样式沿用现有组件样式模块；`src/client/index.tsx` 通过 effect 插入带插件标识的 style，并在卸载时移除。
-- Workspace Sidebar 通过公共 `sidebar.workspaces` 槽呈现插件列表。参照[集成说明](SIDEBAR-NATIVE-INTEGRATION.md)：分组只影响显示，操作必须使用真实 Session/Workspace ID；不接管官方服务，也不按版本或产物指纹分支。
+- Workspace Sidebar 通过公共 `sidebar.workspaces` 槽呈现原 `0.2.2-rc.3` Workspace Browser 派生视图；只嵌入渲染器，不调用旧 Workspace 插件的 `apply()`。参照[集成说明](SIDEBAR-NATIVE-INTEGRATION.md)：分组只影响显示，操作必须使用真实 Session/Workspace ID；不接管官方服务，也不按版本或产物指纹分支。
 
 ## 4. 构建与包配置
 

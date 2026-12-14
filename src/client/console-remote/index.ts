@@ -34,7 +34,7 @@ export async function apply(ctx: ConsoleClientContext): Promise<void> {
 
   // Elect a view, not a service. When the required faces/seat are absent or
   // withdrawn the official renderer still owns its original registration.
-  ctx.inject(['workspaces', 'sessions', 'uiWorkspace', 'locale'], child => {
+  ctx.inject(['workspaces', 'sessions', 'uiWorkspace', 'locale', 'contextMenus'], child => {
     registerManagedWorkspaceSidebar(child as unknown as SidebarContext, adapter)
   })
   ctx.inject([...toolViewInject, 'uiWorkspace'], child => {
