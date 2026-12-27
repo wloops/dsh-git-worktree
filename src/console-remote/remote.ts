@@ -2,6 +2,8 @@ import type { DeferredWorktreeState } from '../console-contract.js'
 import type { Language } from '../i18n/core.js'
 import type { RemoteResult, TypertRemoteNamespace } from '@deepseek-ai/dsh-typert-protocol'
 import type {
+  WorktreeAcceptanceCheckInput,
+  WorktreeConsoleAcceptanceCheckResponse,
   WorktreeConsoleCreatePreviewRecoveryHandoffResponse,
   WorktreeConsoleCreateResponse,
   WorktreeConsoleCreatePreflightResponse,
@@ -35,6 +37,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'gitWorktree/create': (agentId: string, locale?: Language) => Promise<RemoteResult<WorktreeConsoleOutcome<WorktreeConsoleCreateResponse>>>
     'gitWorktree/inspect': (agentId: string, checkoutId: string, locale?: Language) => Promise<RemoteResult<WorktreeConsoleOutcome<WorktreeConsoleInspectResponse>>>
     'gitWorktree/reviewDiff': (agentId: string, checkoutId: string, expectedRevision: number, expectedReviewId: string, locale?: Language) => Promise<RemoteResult<WorktreeConsoleOutcome<WorktreeConsoleReviewDiffResponse>>>
+    'gitWorktree/acceptanceCheck': (agentId: string, checkoutId: string, expectedRevision: number, expectedReviewId: string, check: WorktreeAcceptanceCheckInput, locale?: Language) => Promise<RemoteResult<WorktreeConsoleOutcome<WorktreeConsoleAcceptanceCheckResponse>>>
     'gitWorktree/preflight': (agentId: string, checkoutId: string, expectedRevision: number, expectedReviewId: string, locale?: Language) => Promise<RemoteResult<WorktreeConsoleOutcome<WorktreeConsolePreflightResponse>>>
     'gitWorktree/previewRecoveryPreflight': (agentId: string, checkoutId: string, expectedRevision: number, expectedReviewId: string, expectedPreviewId: string, locale?: Language) => Promise<RemoteResult<WorktreeConsoleOutcome<WorktreeConsolePreviewRecoveryPreflightResponse>>>
     'gitWorktree/preparePreviewRecoveryAnalysis': (agentId: string, checkoutId: string, expectedRevision: number, expectedReviewId: string, expectedPreviewId: string, recoveryProof: WorktreePreviewRecoveryProof, locale?: Language) => Promise<RemoteResult<WorktreeConsoleOutcome<WorktreeConsoleMutationResponse>>>

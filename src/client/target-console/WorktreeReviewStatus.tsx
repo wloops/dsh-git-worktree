@@ -135,7 +135,14 @@ export function WorktreeReviewStatus({ session, adapter, services }: WorktreeRev
     <section className="dsh-wt-review-dock" aria-label={t("worktree.ready.for.review")} data-review-state={target.state}>
       <ReviewIcon name={target.state === 'preview_detached' || target.state === 'recovery_required' ? 'warning' : 'branch'} />
       {error ? <span className="dsh-wt-error">{error}</span> : null}
-      <ReviewDetailsModal open={detailsOpen} onClose={() => setDetailsOpen(false)} target={target} preflight={detailPreflight.status === 'success' ? detailPreflight.preflight : undefined} />
+      <ReviewDetailsModal
+        open={detailsOpen}
+        onClose={() => setDetailsOpen(false)}
+        target={target}
+        preflight={detailPreflight.status === 'success' ? detailPreflight.preflight : undefined}
+        acceptanceCheck={adapter.acceptanceCheck}
+        identity={identity}
+      />
       <ReviewActions
         review={review}
         adapter={adapter}

@@ -159,6 +159,17 @@ export const REVIEW_CONSOLE_STYLES = String.raw`
 .dsh-wt-details-modal [data-validation="passed"] { color:var(--wt-green); }
 .dsh-wt-details-modal [data-validation="failed"] { color:var(--wt-red); }
 .dsh-wt-details-modal [data-validation="partial"] { color:var(--wt-amber); }
+.dsh-wt-acceptance { display:grid; gap:12px; }
+.dsh-wt-acceptance h3, .dsh-wt-acceptance p { margin:0; }
+.dsh-wt-acceptance label { display:block; margin:8px 0 4px; }
+.dsh-wt-acceptance textarea { display:block; width:100%; min-height:76px; resize:vertical; padding:8px; border:1px solid var(--wt-line); border-radius:6px; background:var(--wt-panel); color:inherit; font:inherit; }
+.dsh-wt-acceptance summary { cursor:pointer; }
+.dsh-wt-acceptance textarea:focus-visible, .dsh-wt-acceptance summary:focus-visible { outline:2px solid #5a8dee; outline-offset:2px; }
+.dsh-wt-acceptance .dsh-wt-button { justify-self:start; max-width:100%; }
+.dsh-wt-acceptance details .dsh-wt-button { margin-top:8px; }
+.dsh-wt-acceptance details p { margin-top:7px; }
+.dsh-wt-acceptance li { padding:6px 0; overflow-wrap:anywhere; }
+.dsh-wt-acceptance li code { display:block; }
 .dsh-wt-details-version { border-top:1px solid var(--wt-line); padding-top:16px; color:var(--wt-muted); }
 .dsh-wt-details-version summary { cursor:pointer; }
 .dsh-wt-details-version summary:focus-visible { outline:2px solid #5a8dee; outline-offset:3px; }

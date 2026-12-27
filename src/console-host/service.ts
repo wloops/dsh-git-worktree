@@ -7,6 +7,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {
+  WorktreeAcceptanceCheckInput,
+  WorktreeConsoleAcceptanceCheckResponse,
   WorktreeConsoleCreatePreviewRecoveryHandoffResponse,
   WorktreeConsoleCreateResponse,
   WorktreeConsoleCreatePreflightResponse,
@@ -96,6 +98,13 @@ export class WorktreeConsoleService extends TypertRemoteService {
   @Remote
   reviewDiff(agent: Agent, checkoutId: string, expectedRevision: number, expectedReviewId: string, locale?: Language): Promise<WorktreeConsoleOutcome<WorktreeConsoleReviewDiffResponse>> {
     return withHostLanguage(locale ?? languageFromSettings(agent.ctx ?? this.hostContext), () => this.controlPlane.reviewDiff({ sessionId: agent.id, checkoutId, expectedRevision, expectedReviewId }))
+  }
+
+  @Remote
+  acceptanceCheck(agent: Agent, checkoutId: string, expectedRevision: number, expectedReviewId: string, check: WorktreeAcceptanceCheckInput, locale?: Language): Promise<WorktreeConsoleOutcome<WorktreeConsoleAcceptanceCheckResponse>> {
+    return withHostLanguage(locale ?? languageFromSettings(agent.ctx ?? this.hostContext), () => this.controlPlane.acceptanceCheck({
+      sessionId: agent.id, checkoutId, expectedRevision, expectedReviewId, check,
+    }))
   }
 
   @Remote

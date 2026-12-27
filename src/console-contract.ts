@@ -389,6 +389,29 @@ export interface WorktreeConsoleReviewDiffResponse {
   truncated: boolean
 }
 
+export const ACCEPTANCE_TASK_MAX_LENGTH = 6000
+
+export type WorktreeAcceptanceCheckInput = { mode: 'local' } | { mode: 'grok'; task: string }
+
+export interface WorktreeConsoleAcceptanceCheckRequest extends WorktreeConsoleReviewDiffRequest {
+  check: WorktreeAcceptanceCheckInput
+}
+
+export interface WorktreeAcceptanceFinding {
+  kind: 'requirements' | 'scope' | 'tests' | 'coverage'
+  message: string
+  file?: string
+}
+
+export interface WorktreeConsoleAcceptanceCheckResponse {
+  reviewId: string
+  revision: number
+  mode: WorktreeAcceptanceCheckInput['mode']
+  inspectedFiles: number
+  partial: boolean
+  findings: WorktreeAcceptanceFinding[]
+}
+
 export const WORKTREE_CONSOLE_ERROR_CODES = [
   ...SESSION_CHECKOUT_ERROR_CODES,
   'transport_unavailable',
@@ -541,6 +564,7 @@ export interface WorktreeConsoleAdapter {
   create(request: WorktreeConsoleCreateRequest): Promise<WorktreeConsoleOutcome<WorktreeConsoleCreateResponse>>
   inspect(request: WorktreeConsoleInspectRequest): Promise<WorktreeConsoleOutcome<WorktreeConsoleInspectResponse>>
   reviewDiff(request: WorktreeConsoleReviewDiffRequest): Promise<WorktreeConsoleOutcome<WorktreeConsoleReviewDiffResponse>>
+  acceptanceCheck?(request: WorktreeConsoleAcceptanceCheckRequest): Promise<WorktreeConsoleOutcome<WorktreeConsoleAcceptanceCheckResponse>>
   preflight(request: WorktreeConsolePreflightRequest): Promise<WorktreeConsoleOutcome<WorktreeConsolePreflightResponse>>
   previewRecoveryPreflight(request: WorktreeConsolePreviewRecoveryPreflightRequest): Promise<WorktreeConsoleOutcome<WorktreeConsolePreviewRecoveryPreflightResponse>>
   preparePreviewRecoveryAnalysis(request: WorktreeConsolePreparePreviewRecoveryAnalysisRequest): Promise<WorktreeConsoleOutcome<WorktreeConsoleMutationResponse>>

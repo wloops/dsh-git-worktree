@@ -67,6 +67,12 @@ flowchart LR
 
 See the [full usage guide](docs/USAGE.en.md) for detailed actions, recovery scenarios, and commands.
 
+## Acceptance check
+
+When a Worktree is ready for review, open **View details → Acceptance check**. The local check reads the current Git diff and the attached validation records. It flags skipped or failed checks and changes that may need more testing.
+
+**Check task with Grok** also compares the diff against the original task you enter. Set `XAI_API_KEY` in the Harness host process and restart Harness to use this mode. Clicking the button sends the task, reviewed diff, and validation records to the Grok Responses API. The check only reports findings. You decide whether to run a suggested test, preview, or save.
+
 ## Quick start
 
 ### Requirements

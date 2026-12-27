@@ -40,6 +40,7 @@ const METHODS = [
   'create',
   'inspect',
   'reviewDiff',
+  'acceptanceCheck',
   'preflight',
   'previewRecoveryPreflight',
   'preparePreviewRecoveryAnalysis',

@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import { isValidCommitMessage } from '../commit-message.js'
 import {
+  ACCEPTANCE_TASK_MAX_LENGTH,
   WORKTREE_CONSOLE_ERROR_CODES,
+  type WorktreeConsoleAcceptanceCheckResponse,
   WORKTREE_CONSOLE_TARGET_STATES,
   type WorktreeConsoleCreatePreviewRecoveryHandoffResponse,
   type WorktreeConsoleCreateResponse,
@@ -347,6 +349,26 @@ export const reviewDiffResponseSchema: z.ZodType<WorktreeConsoleReviewDiffRespon
   revision: revisionSchema,
   files: z.array(diffFileSchema).max(200),
   truncated: z.boolean(),
+})
+
+export const acceptanceCheckInputSchema = z.discriminatedUnion('mode', [
+  strict({ mode: z.literal('local') }),
+  strict({ mode: z.literal('grok'), task: z.string().trim().min(1).max(ACCEPTANCE_TASK_MAX_LENGTH) }),
+])
+
+const acceptanceFindingSchema = strict({
+  kind: z.enum(['requirements', 'scope', 'tests', 'coverage']),
+  message: z.string().trim().min(1).max(1000),
+  file: z.string().min(1).max(1000).optional(),
+})
+
+export const acceptanceCheckResponseSchema: z.ZodType<WorktreeConsoleAcceptanceCheckResponse> = strict({
+  reviewId: reviewIdSchema,
+  revision: revisionSchema,
+  mode: z.enum(['local', 'grok']),
+  inspectedFiles: z.number().int().min(0).max(200),
+  partial: z.boolean(),
+  findings: z.array(acceptanceFindingSchema).max(12),
 })
 
 export const deferredWorktreeStateSchema = strict({

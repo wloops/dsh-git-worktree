@@ -2,7 +2,10 @@ import { isValidCommitMessage } from '../commit-message.js'
 import { hostMessage } from '../i18n/host.js'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
+import { ACCEPTANCE_TASK_MAX_LENGTH } from '../console-contract.js'
 import type {
+  WorktreeConsoleAcceptanceCheckRequest,
+  WorktreeConsoleAcceptanceCheckResponse,
   WorktreeConsoleBeginNextIterationRequest,
   WorktreeConsoleCreatePreviewRecoveryHandoffRequest,
   WorktreeConsoleCreatePreviewRecoveryHandoffResponse,
@@ -49,6 +52,7 @@ import type { SessionTargetView } from '../types.js'
 import { consoleFailure, domainError, failure, outcome } from './errors.js'
 import { projectDetails, projectLocal, projectRecord } from './projection.js'
 import { ReviewDiffStaleError, type WorktreeReviewDiffReader } from './review-diff.js'
+import { isPartialAcceptanceDiff, localAcceptanceFindings, type GrokAcceptanceReviewer } from './acceptance-check.js'
 
 export interface WorktreeConsoleControlPlaneOptions {
   module: SessionCheckoutModule
@@ -57,6 +61,7 @@ export interface WorktreeConsoleControlPlaneOptions {
   registry: SessionCheckoutRegistryPort
   git: SessionCheckoutGitPort
   reviewDiff: WorktreeReviewDiffReader
+  grokAcceptanceReview?: GrokAcceptanceReviewer
   createTargetSessionId?: () => string
 }
 
@@ -69,6 +74,7 @@ export interface WorktreeConsoleControlPlane {
   create(sourceSessionId: string): Promise<WorktreeConsoleOutcome<WorktreeConsoleCreateResponse>>
   inspect(sessionId: string, checkoutId: string): Promise<WorktreeConsoleOutcome<WorktreeConsoleInspectResponse>>
   reviewDiff(request: WorktreeConsoleReviewDiffRequest): Promise<WorktreeConsoleOutcome<WorktreeConsoleReviewDiffResponse>>
+  acceptanceCheck(request: WorktreeConsoleAcceptanceCheckRequest): Promise<WorktreeConsoleOutcome<WorktreeConsoleAcceptanceCheckResponse>>
   preflight(request: WorktreeConsolePreflightRequest): Promise<WorktreeConsoleOutcome<WorktreeConsolePreflightResponse>>
   previewRecoveryPreflight(request: WorktreeConsolePreviewRecoveryPreflightRequest): Promise<WorktreeConsoleOutcome<WorktreeConsolePreviewRecoveryPreflightResponse>>
   preparePreviewRecoveryAnalysis(request: WorktreeConsolePreparePreviewRecoveryAnalysisRequest): Promise<WorktreeConsoleOutcome<WorktreeConsoleMutationResponse>>
@@ -501,6 +507,48 @@ export function createWorktreeConsoleControlPlane(options: WorktreeConsoleContro
     }
   }
 
+  async function reviewDiff(request: WorktreeConsoleReviewDiffRequest): Promise<WorktreeConsoleOutcome<WorktreeConsoleReviewDiffResponse>> {
+    try {
+      const record = await authorize(request.sessionId, request.checkoutId)
+      if (record.ownerSessionId !== request.sessionId) return failure('not_owner', hostMessage('onlyTheOwnerIsolatedSessionCanReadTheReview'))
+      if (record.revision !== request.expectedRevision) return failure('stale_target', hostMessage('theSessionTargetHasChangedRefresh'))
+      const review = readyReview(record)
+      if (review.reviewId !== request.expectedReviewId) return failure('stale_target', hostMessage('theReviewIdentityHasChangedRefresh'))
+      const before = await options.module.preflight?.(request.sessionId, request.expectedRevision)
+      if (before === undefined || before.status === 'blocked') return preflightFailure(before)!
+      if (before.reviewId !== review.reviewId || before.isolatedHeadOid !== review.isolatedHeadOid) {
+        return failure('stale_isolated', hostMessage('isolatedHEADChangedAfterReady'))
+      }
+      const observed = await observe(record)
+      const diff = await options.reviewDiff.read({
+        managedRoot: observed.managedRoot!,
+        baseOid: record.applyBaseOid ?? record.baseOid,
+        reviewId: review.reviewId,
+        revision: record.revision,
+        changedFiles: review.changedFiles,
+      })
+      const after = await options.module.preflight?.(request.sessionId, request.expectedRevision)
+      if (after === undefined || after.status === 'blocked') {
+        return failure('stale_isolated', hostMessage('isolatedContentChangedAfterReadyDiffBytesWereDiscarded'))
+      }
+      const current = recordOf(options.registry, request.checkoutId)
+      if (
+        after.reviewId !== review.reviewId
+        || after.isolatedHeadOid !== review.isolatedHeadOid
+        || current.revision !== request.expectedRevision
+        || current.delivery.state !== 'ready_for_review'
+        || current.delivery.review.reviewId !== review.reviewId
+        || current.delivery.review.isolatedFingerprint !== review.isolatedFingerprint
+      ) return failure('stale_isolated', hostMessage('isolatedContentChangedAfterReadyDiffBytesWereDiscarded'))
+      return { ok: true, value: diff }
+    } catch (error) {
+      if (error instanceof ReviewDiffStaleError) return failure('stale_isolated', error.message)
+      return consoleFailure(error)
+    }
+  }
+
+  const activeGrokChecks = new Set<string>()
+
   return {
     sidebarTopology: () => outcome(async () => {
       const records = Object.values(options.registry.read().managedCheckouts)
@@ -665,43 +713,62 @@ export function createWorktreeConsoleControlPlane(options: WorktreeConsoleContro
 
     inspect: (sessionId, checkoutId) => outcome(async () => ({ target: await details(sessionId, checkoutId) })),
 
-    reviewDiff: async request => {
+    reviewDiff,
+
+    acceptanceCheck: async request => {
+      const { check, checkoutId } = request
+      const task = check.mode === 'grok' ? check.task.trim() : ''
+      const reviewer = check.mode === 'grok' ? options.grokAcceptanceReview : undefined
+      let reviewing = false
       try {
-        const record = await authorize(request.sessionId, request.checkoutId)
-        if (record.ownerSessionId !== request.sessionId) return failure('not_owner', hostMessage('onlyTheOwnerIsolatedSessionCanReadTheReview'))
-        if (record.revision !== request.expectedRevision) return failure('stale_target', hostMessage('theSessionTargetHasChangedRefresh'))
+        if (check.mode === 'grok') {
+          const record = await authorize(request.sessionId, checkoutId)
+          if (record.ownerSessionId !== request.sessionId) return failure('not_owner', hostMessage('onlyTheOwnerIsolatedSessionCanReadTheReview'))
+          if (!task || task.length > ACCEPTANCE_TASK_MAX_LENGTH) {
+            return failure('invalid_input', hostMessage('acceptanceTaskRequired', { count: ACCEPTANCE_TASK_MAX_LENGTH }))
+          }
+          if (!reviewer) return failure('operation_not_allowed', hostMessage('acceptanceGrokKeyMissing'))
+          if (activeGrokChecks.has(checkoutId)) return failure('operation_not_allowed', hostMessage('acceptanceBusy'))
+          activeGrokChecks.add(checkoutId)
+          reviewing = true
+        }
+        const response = await reviewDiff(request)
+        if (!response.ok) return response
+        const diff = response.value
+        const record = recordOf(options.registry, checkoutId)
         const review = readyReview(record)
-        if (review.reviewId !== request.expectedReviewId) return failure('stale_target', hostMessage('theReviewIdentityHasChangedRefresh'))
-        const before = await options.module.preflight?.(request.sessionId, request.expectedRevision)
-        if (before === undefined || before.status === 'blocked') return preflightFailure(before)!
-        if (before.reviewId !== review.reviewId || before.isolatedHeadOid !== review.isolatedHeadOid) {
-          return failure('stale_isolated', hostMessage('isolatedHEADChangedAfterReady'))
+        if (record.revision !== diff.revision || review.reviewId !== diff.reviewId) {
+          return failure('stale_isolated', hostMessage('acceptanceStale'))
         }
-        const observed = await observe(record)
-        const diff = await options.reviewDiff.read({
-          managedRoot: observed.managedRoot!,
-          baseOid: record.applyBaseOid ?? record.baseOid,
-          reviewId: review.reviewId,
-          revision: record.revision,
-          changedFiles: review.changedFiles,
-        })
-        const after = await options.module.preflight?.(request.sessionId, request.expectedRevision)
-        if (after === undefined || after.status === 'blocked') {
-          return failure('stale_isolated', hostMessage('isolatedContentChangedAfterReadyDiffBytesWereDiscarded'))
+        const local = localAcceptanceFindings(diff, review)
+        const findings = reviewer
+          ? [...local.filter(finding => finding.kind === 'coverage'), ...await reviewer(task, diff, {
+            validationStatus: review.validationStatus,
+            tests: review.tests,
+          })]
+          : local
+        if (check.mode === 'grok') {
+          const observed = await options.module.preflight?.(request.sessionId, request.expectedRevision)
+          const current = recordOf(options.registry, checkoutId)
+          if (!observed || observed.status === 'blocked' || observed.reviewId !== diff.reviewId
+            || observed.isolatedHeadOid !== review.isolatedHeadOid || current.revision !== diff.revision
+            || current.delivery.state !== 'ready_for_review' || current.delivery.review.reviewId !== diff.reviewId
+            || current.delivery.review.isolatedFingerprint !== review.isolatedFingerprint) {
+            throw domainError('stale_isolated', hostMessage('acceptanceStale'))
+          }
         }
-        const current = recordOf(options.registry, request.checkoutId)
-        if (
-          after.reviewId !== review.reviewId
-          || after.isolatedHeadOid !== review.isolatedHeadOid
-          || current.revision !== request.expectedRevision
-          || current.delivery.state !== 'ready_for_review'
-          || current.delivery.review.reviewId !== review.reviewId
-          || current.delivery.review.isolatedFingerprint !== review.isolatedFingerprint
-        ) return failure('stale_isolated', hostMessage('isolatedContentChangedAfterReadyDiffBytesWereDiscarded'))
-        return { ok: true, value: diff }
+        return { ok: true, value: {
+          mode: check.mode,
+          reviewId: diff.reviewId,
+          revision: diff.revision,
+          inspectedFiles: diff.files.filter(file => file.patch !== null).length,
+          partial: isPartialAcceptanceDiff(diff),
+          findings,
+        } }
       } catch (error) {
-        if (error instanceof ReviewDiffStaleError) return failure('stale_isolated', error.message)
         return consoleFailure(error)
+      } finally {
+        if (reviewing) activeGrokChecks.delete(checkoutId)
       }
     },
 

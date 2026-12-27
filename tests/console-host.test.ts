@@ -15,7 +15,7 @@ import type {
 } from '../src/ports.js'
 import type { SessionTargetView } from '../src/types.js'
 import { checkpointGenerationForRecord } from '../src/checkpoint.js'
-import { createWorktreeConsoleControlPlane } from '../src/console-host/control-plane.js'
+import { createWorktreeConsoleControlPlane, type WorktreeConsoleControlPlaneOptions } from '../src/console-host/control-plane.js'
 import {
   createGitWorktreeReviewDiffReader,
   REVIEW_DIFF_MAX_PATCH_BYTES,
@@ -132,6 +132,7 @@ function plane(record = readyRecord(), overrides: {
   files?: SessionCheckoutFilesPort
   registry?: SessionCheckoutRegistryPort
   git?: SessionCheckoutGitPort
+  grokAcceptanceReview?: WorktreeConsoleControlPlaneOptions['grokAcceptanceReview']
 } = {}) {
   const module = moduleDouble(record)
   return {
@@ -142,6 +143,7 @@ function plane(record = readyRecord(), overrides: {
       files: overrides.files ?? filesDouble(),
       registry: overrides.registry ?? registry(record), git: overrides.git ?? gitDouble(), createTargetSessionId: () => 'host-target',
       reviewDiff: { read: vi.fn(async input => ({ reviewId: input.reviewId, revision: input.revision, files: [], truncated: false })) },
+      grokAcceptanceReview: overrides.grokAcceptanceReview,
     }),
   }
 }
@@ -1062,6 +1064,27 @@ describe('Worktree Console Host control plane', () => {
     expect(module.manageManagedWorktreeForSession).toHaveBeenNthCalledWith(2, 'source-session', {
       checkoutId: 'checkout-1', expectedRevision: 9, action: 'retry_cleanup',
     })
+  })
+
+  it('only sends the current owner review to Grok and discards results if the review grows stale', async () => {
+    const record = readyRecord()
+    const reviewer = vi.fn(async () => {
+      record.revision += 1
+      return []
+    })
+    const { module, control } = plane(record, { grokAcceptanceReview: reviewer })
+    const request = {
+      sessionId: 'target-session', checkoutId: 'checkout-1', expectedRevision: 7,
+      expectedReviewId: 'review-1', check: { mode: 'grok', task: 'Keep the main branch untouched.' } as const,
+    }
+    expect(await control.acceptanceCheck({ ...request, sessionId: 'source-session' })).toMatchObject({ ok: false, error: { code: 'not_owner' } })
+    expect(await control.acceptanceCheck({ ...request, expectedRevision: 6 })).toMatchObject({ ok: false, error: { code: 'stale_target' } })
+    expect(reviewer).not.toHaveBeenCalled()
+    expect(await control.acceptanceCheck({ ...request, check: { mode: 'local' } })).toMatchObject({ ok: true, value: { mode: 'local', reviewId: 'review-1' } })
+    expect(reviewer).not.toHaveBeenCalled()
+    expect(await control.acceptanceCheck(request)).toMatchObject({ ok: false, error: { code: 'stale_isolated' } })
+    expect(reviewer).toHaveBeenCalledOnce()
+    expect(module.operate).not.toHaveBeenCalled()
   })
 
   it('drops all diff bytes when the reviewed snapshot becomes stale during the read', async () => {

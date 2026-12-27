@@ -177,6 +177,7 @@ import { registerTools } from './tools.js'
 import { registerWorktreeCommand } from './commands.js'
 import { registerSessionTargetContext } from './session-target-context.js'
 import { createWorktreeConsoleControlPlane } from './console-host/control-plane.js'
+import { createGrokAcceptanceReviewer } from './console-host/acceptance-check.js'
 import { createGitWorktreeReviewDiffReader } from './console-host/review-diff.js'
 import { WorktreeConsoleService } from './console-host/service.js'
 
@@ -250,6 +251,7 @@ export async function apply(ctx: Context, config: { stateDir?: string } & GitTim
     registry,
     git,
     reviewDiff: createGitWorktreeReviewDiffReader(projectSkills),
+    grokAcceptanceReview: createGrokAcceptanceReviewer(process.env.XAI_API_KEY),
   }), deferred)
 
   registerTools(ctx, module)

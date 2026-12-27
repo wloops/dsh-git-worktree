@@ -1,5 +1,7 @@
 import type { InvocationDescriptor, InvocationParameterDescriptor, TypertCodec, TypertRemoteContribution, TypertSchema } from '@deepseek-ai/dsh-typert-protocol'
 import {
+  acceptanceCheckInputSchema,
+  acceptanceCheckResponseSchema,
   booleanSchema,
   deferredWorktreeStateSchema,
   optionalLanguageSchema,
@@ -97,6 +99,12 @@ export const WORKTREE_CONSOLE_DESCRIPTORS: readonly InvocationDescriptor[] = Obj
     json('expectedRevision', revisionSchema, `${PACKAGE}/console-contract#WorktreeConsoleReviewDiffRequest.expectedRevision`),
     json('expectedReviewId', reviewIdSchema, `${PACKAGE}/console-contract#WorktreeConsoleReviewDiffRequest.expectedReviewId`),
   ], outcomeSchema(reviewDiffResponseSchema), 'WorktreeConsoleOutcome<WorktreeConsoleReviewDiffResponse>'),
+  descriptor('acceptanceCheck', [
+    json('checkoutId', checkoutIdSchema, `${PACKAGE}/console-contract#WorktreeConsoleAcceptanceCheckRequest.checkoutId`),
+    json('expectedRevision', revisionSchema, `${PACKAGE}/console-contract#WorktreeConsoleAcceptanceCheckRequest.expectedRevision`),
+    json('expectedReviewId', reviewIdSchema, `${PACKAGE}/console-contract#WorktreeConsoleAcceptanceCheckRequest.expectedReviewId`),
+    json('check', acceptanceCheckInputSchema, `${PACKAGE}/console-contract#WorktreeAcceptanceCheckInput`),
+  ], outcomeSchema(acceptanceCheckResponseSchema), 'WorktreeConsoleOutcome<WorktreeConsoleAcceptanceCheckResponse>'),
   descriptor('preflight', [
     json('checkoutId', checkoutIdSchema, `${PACKAGE}/console-contract#WorktreeConsolePreflightRequest.checkoutId`),
     json('expectedRevision', revisionSchema, `${PACKAGE}/console-contract#WorktreeConsolePreflightRequest.expectedRevision`),

@@ -3,6 +3,7 @@ import { createTranslator, normalizeLanguage, type Language } from '../../i18n/c
 import { transportMessages } from '../../i18n/transport-messages.js'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type {
+  WorktreeConsoleAcceptanceCheckResponse,
   WorktreeConsoleAdapter,
   WorktreeConsoleCreatePreviewRecoveryHandoffResponse,
   WorktreeConsoleCreateResponse,
@@ -71,6 +72,7 @@ export function createWorktreeConsoleRemoteAdapter(remote: GitWorktreeRemote, ge
     create: request => invoke<WorktreeConsoleCreateResponse>('create', locale => remote.create(request.sourceSessionId, locale)),
     inspect: request => invoke<WorktreeConsoleInspectResponse>('inspect', locale => remote.inspect(request.sessionId, request.checkoutId, locale)),
     reviewDiff: request => invoke<WorktreeConsoleReviewDiffResponse>('reviewDiff', locale => remote.reviewDiff(request.sessionId, request.checkoutId, request.expectedRevision, request.expectedReviewId, locale)),
+    acceptanceCheck: request => invoke<WorktreeConsoleAcceptanceCheckResponse>('acceptanceCheck', locale => remote.acceptanceCheck(request.sessionId, request.checkoutId, request.expectedRevision, request.expectedReviewId, request.check, locale)),
     preflight: request => invoke<WorktreeConsolePreflightResponse>('preflight', locale => remote.preflight(request.sessionId, request.checkoutId, request.expectedRevision, request.expectedReviewId, locale)),
     previewRecoveryPreflight: request => invoke<WorktreeConsolePreviewRecoveryPreflightResponse>('previewRecoveryPreflight', locale => remote.previewRecoveryPreflight(request.sessionId, request.checkoutId, request.expectedRevision, request.expectedReviewId, request.expectedPreviewId, locale)),
     preparePreviewRecoveryAnalysis: request => invoke<WorktreeConsoleMutationResponse>('preparePreviewRecoveryAnalysis', locale => remote.preparePreviewRecoveryAnalysis(request.sessionId, request.checkoutId, request.expectedRevision, request.expectedReviewId, request.expectedPreviewId, request.recoveryProof, locale)),

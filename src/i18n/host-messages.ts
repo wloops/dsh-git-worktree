@@ -2,6 +2,19 @@ import type { MessageCatalog, Translator } from './core.js'
 
 /** Host-owned prose. Keys are stable; user data is passed only as interpolation values. */
 export const hostMessages = {
+  acceptancePartial: { zh: '部分文件为二进制或补丁不完整。请单独核对这些文件。', en: 'Some files are binary or their patches are incomplete. Check those files separately.' },
+  acceptanceNoRecords: { zh: '没有附上验证记录。交付前请运行与任务相关的测试。', en: 'No validation records are attached. Run the tests that cover this task before accepting it.' },
+  acceptanceFailedTests: { zh: '验证记录中有失败项。请查看失败的命令并复测。', en: 'Validation records include a failure. Inspect the failing check and rerun it.' },
+  acceptancePendingTests: { zh: '验证记录中有未完成的检查。请补跑与改动相关的检查。', en: 'Validation is incomplete. Run the outstanding checks that cover these changes.' },
+  acceptanceSourceWithoutTests: { zh: '本轮改了源代码，但未改动测试文件。核对现有测试是否覆盖改动的行为，必要时补一个回归用例。', en: 'Source code changed with no changes to test files. Check whether existing tests cover the changed behavior and add a regression case if needed.' },
+  acceptanceRemovedTest: { zh: '这个测试文件被移除了。请确认等价覆盖已迁移到其他测试。', en: 'This test file was removed. Confirm that equivalent coverage exists elsewhere.' },
+  acceptanceGrokKeyMissing: { zh: '请在运行 Harness 的进程环境中配置 XAI_API_KEY，然后重启 Harness。', en: 'Set XAI_API_KEY in the Harness host environment and restart Harness.' },
+  acceptanceGrokTooLarge: { zh: '这个 diff 超出 Grok 检查的输入上限。请缩小本轮改动后重试。', en: 'This diff exceeds the Grok check input limit. Narrow the changes and try again.' },
+  acceptanceGrokUnavailable: { zh: '本次 Grok 请求失败。请检查网络、API 密钥和额度后重试。', en: 'The Grok request failed. Check the connection, API key, and credits before retrying.' },
+  acceptanceGrokInvalid: { zh: 'Grok 未返回可用的检查结果，请重试。', en: 'Grok did not return a usable review. Try again.' },
+  acceptanceBusy: { zh: '这个 Worktree 已有 Grok 检查在运行。', en: 'A Grok check is already running for this Worktree.' },
+  acceptanceTaskRequired: { zh: '请填写 1 至 {count} 字的任务要求。', en: 'Enter task requirements of 1 to {count} characters.' },
+  acceptanceStale: { zh: '检查期间待验收的版本已变化。请打开最新的验收详情重试。', en: 'The reviewed revision changed during the check. Open the latest review details and try again.' },
   "deferredUnsupported": {"zh":"当前 Host 不支持延迟创建 Worktree", "en":"This Host does not support deferred Worktree creation"},
   "deferredLocked": {"zh":"首条消息已发送，不能再更改 Worktree 选择", "en":"The first message has been sent; Worktree selection is locked"},
   "deferredUnavailable": {"zh":"Worktree 当前不可执行，请先恢复工作目录或开始下一轮", "en":"Worktree is unavailable; restore its directory or start the next iteration first"},

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { WorktreeConsoleTargetSummary } from '../../console-contract.js'
+import type { WorktreeConsoleAdapter, WorktreeConsoleReviewDiffRequest, WorktreeConsoleTargetSummary } from '../../console-contract.js'
+import { AcceptanceCheck } from './AcceptanceCheck.js'
 import type { WorktreeApplyPreflightView } from '../../types.js'
 import { useClientTranslator, type ClientTranslator } from '../i18n.js'
 import { ReviewIcon, type ReviewIconName } from './ReviewIcon.js'
@@ -33,8 +34,13 @@ function ReviewDetailsList({ label, className, items }: { label: string; classNa
   </>
 }
 
-export function ReviewDetailsModal({ open, onClose, target, preflight }: {
-  open: boolean; onClose(): void; target: WorktreeConsoleTargetSummary; preflight?: WorktreeApplyPreflightView
+export function ReviewDetailsModal({ open, onClose, target, preflight, acceptanceCheck, identity }: {
+  open: boolean
+  onClose(): void
+  target: WorktreeConsoleTargetSummary
+  preflight?: WorktreeApplyPreflightView
+  acceptanceCheck?: WorktreeConsoleAdapter['acceptanceCheck']
+  identity?: WorktreeConsoleReviewDiffRequest
 }) {
   const t = useClientTranslator()
   const content = useRef<HTMLDivElement>(null)
@@ -43,7 +49,8 @@ export function ReviewDetailsModal({ open, onClose, target, preflight }: {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const dialog = content.current?.closest<HTMLElement>('[role="dialog"]')
     if (!dialog) return
-    const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), summary, [tabindex="0"]'))
+    const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]'))
+      .filter(element => !element.closest('details:not([open])') || element.tagName === 'SUMMARY')
     focusable()[0]?.focus()
     const trap = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return
@@ -82,6 +89,9 @@ export function ReviewDetailsModal({ open, onClose, target, preflight }: {
       {review.validationSummary ? <p className="dsh-wt-details-muted">{review.validationSummary}</p> : null}
       {review.tests.length ? <ReviewDetailsList key={`tests:${listKey}`} label={t('detail.validation')} className="dsh-wt-details-tests" items={review.tests.map((test, index) => <li key={index}><ReviewIcon name={validationIcon(test.status)} /><div><div className="dsh-wt-details-test-title"><span>{test.command}</span><span data-validation={test.status}>{validationText(test.status, t)}</span></div>{test.summary ? <p>{test.summary}</p> : null}</div></li>)} /> : <p className="dsh-wt-details-muted">{t('detail.noTests')}</p>}
     </section>
+    {open && acceptanceCheck && identity && target.state === 'ready_for_review' && target.ownerSessionId === identity.sessionId
+      ? <AcceptanceCheck key={listKey} run={acceptanceCheck} identity={identity} />
+      : null}
     <details className="dsh-wt-details-version"><summary><ReviewIcon name="chevron" /><ReviewIcon name="branch" />{t('detail.version')}</summary><dl><dt>{t('detail.reviewId')}</dt><dd>{review.reviewId}</dd><dt>{t('detail.revision')}</dt><dd>{target.revision}</dd><dt>{t('detail.commit')}</dt><dd>{target.currentOid}</dd></dl></details>
     </div>
   </Modal>

@@ -73,6 +73,25 @@ test('无需展开工具记录即可打开详情，换会话后关闭，读取�
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 
+test('验收前检查由用户发起，且以当前验收版本和任务要求调用', async () => {
+  const { target } = createWorktreeConsoleAdapterFixture()
+  const identity = { sessionId: target.ownerSessionId, checkoutId: target.checkoutId!, expectedRevision: target.revision, expectedReviewId: target.review!.reviewId }
+  const run = vi.fn(async () => ({
+    ok: true as const,
+    value: { mode: 'grok' as const, reviewId: identity.expectedReviewId, revision: identity.expectedRevision, inspectedFiles: 1, partial: false,
+      findings: [{ kind: 'tests' as const, message: '核对回归行为', file: 'src/index.ts' }] },
+  }))
+  render(<ReviewDetailsModal open onClose={() => {}} target={target} acceptanceCheck={run} identity={identity} />)
+  expect(run).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('按任务要求检查'))
+  const trigger = screen.getByRole('button', { name: '用 Grok 检查任务' }) as HTMLButtonElement
+  expect(trigger.disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('原始任务或验收条件'), { target: { value: ' 保留现有文件内容 ' } })
+  fireEvent.click(trigger)
+  expect(run).toHaveBeenCalledWith({ ...identity, check: { mode: 'grok', task: '保留现有文件内容' } })
+  expect(await screen.findByText('核对回归行为')).toBeTruthy()
+})
+
 test('更多及预览操作使用 Lucide，长文本 Modal 使用独立可滚动布局', async () => {
   const fixture = createWorktreeConsoleAdapterFixture()
   fixture.target.review!.summary = '很长的验收标题'.repeat(30)
