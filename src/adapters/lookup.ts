@@ -21,9 +21,23 @@ import type { SessionCheckoutLookupPort, SessionCheckoutProjectRecord, SessionCh
 /** Minimal structural view of the harness workspace registry (see `@deepseek-ai/dsh-workspace`). */
 export interface WorkspaceLike {
   readonly id: string
-  readonly path: string
   readonly title: string
   readonly sessionIds: readonly string[]
+  /**
+   * Schema v2 stored the main directory directly on the workspace record.
+   * Schema v3 (DSH >= 0.4.0-rc) removed it in favour of
+   * {@link WorkspaceRegistryLike.environments}; keep it optional so both
+   * shapes satisfy this interface.
+   */
+  readonly path?: string
+  readonly defaultEnvironmentId?: string
+}
+
+/** Minimal structural view of the v3 workspace environments store. */
+export interface WorkspaceEnvironmentsLike {
+  /** The main directory of the environment; throws on an unknown id. */
+  mainDirectory(id: string): string
+  get?(id: string): { readonly resources?: readonly { readonly path?: string }[] } | undefined
 }
 
 export interface WorkspaceRegistryLike {
@@ -32,6 +46,8 @@ export interface WorkspaceRegistryLike {
   resolveByPath(path: string): Promise<WorkspaceLike | undefined>
   create(path: string, title?: string): Promise<WorkspaceLike>
   delete(id: string): Promise<boolean>
+  /** Present only on the DSH >= 0.4.0-rc.2 (workspace schema v3) registry. */
+  readonly environments?: WorkspaceEnvironmentsLike
 }
 
 interface LiveSessionLike {
@@ -63,6 +79,45 @@ function sameResolvedPath(left: string, right: string): boolean {
     : normalizedLeft === normalizedRight
 }
 
+/**
+ * Resolve a workspace's main directory across Harness workspace schemas.
+ *
+ * Schema v2 stored `path` directly on the workspace record. Schema v3 (DSH
+ * >= 0.4.0-rc) removed it: the path lives on the workspace's default
+ * environment, whose first resource is the main directory. Reading `path` on
+ * a v3 entity yields `undefined`, which downstream `existsSync` calls report
+ * as a missing project root (`project_root_missing`).
+ */
+function workspaceRoot(registry: WorkspaceRegistryLike | undefined, workspace: WorkspaceLike): string | undefined {
+  if (typeof workspace.path === 'string') return workspace.path
+  const environments = registry?.environments
+  const environmentId = workspace.defaultEnvironmentId
+  if (environmentId === undefined || environments === undefined) return undefined
+  try {
+    const main = environments.mainDirectory?.(environmentId)
+    if (typeof main === 'string') return main
+  } catch {
+    // Unknown environment: fall through to the raw record.
+  }
+  const resource = environments.get?.(environmentId)?.resources?.[0]
+  return typeof resource?.path === 'string' ? resource.path : undefined
+}
+
+/**
+ * Expose v3 workspace entities under the v2 `path` spelling for consumers
+ * that read `workspace.path`. Derived entities stay prototype-chained
+ * (getters such as `title` and `sessionIds` keep working); v2 records pass
+ * through untouched, and entities whose root cannot be resolved keep no path
+ * so callers degrade to "unknown project" instead of a bogus value.
+ */
+function withWorkspaceRoots(registry: WorkspaceRegistryLike | undefined, workspaces: readonly WorkspaceLike[]): WorkspaceLike[] {
+  return workspaces.map(workspace => {
+    if (typeof workspace.path === 'string') return workspace
+    const root = workspaceRoot(registry, workspace)
+    return root === undefined ? workspace : Object.assign(Object.create(workspace), { path: root })
+  })
+}
+
 /** Build the lookup port over Harness workspace and live-session projections. */
 export function createDshLookupPort(ctx: Context): SessionCheckoutLookupPort {
   const registry = (): WorkspaceRegistryLike | undefined => {
@@ -92,16 +147,21 @@ export function createDshLookupPort(ctx: Context): SessionCheckoutLookupPort {
       return session ? workingDirectoryPort(ctx)?.get(session as Session) : undefined
     },
     getSidebarRepositoryGroups: async managedRoots => {
-      const workspaces = registry()?.list() ?? []
+      const reg = registry()
+      const workspaces = withWorkspaceRoots(reg, reg?.list() ?? [])
       return sidebarRepositoryGroups(workspaces, await sidebarHeaders(), managedRoots)
     },
     getSidebarMemberships: async (managedRoots) => {
       if (managedRoots.length === 0) return []
-      const workspaces = registry()?.list() ?? []
+      const reg = registry()
+      const workspaces = withWorkspaceRoots(reg, reg?.list() ?? [])
       // A missing directory must not erase historical navigation identity.
       const headers = await sidebarHeaders()
       return [...new Set(managedRoots)].map(managedRoot => {
-        const matches = workspaces.filter(workspace => sameResolvedPath(workspace.path, managedRoot))
+        const matches = workspaces.filter(workspace => {
+          const root = workspaceRoot(reg, workspace)
+          return root !== undefined && sameResolvedPath(root, managedRoot)
+        })
         return {
           managedRoot,
           workspaceIds: matches.map(workspace => workspace.id),
@@ -114,7 +174,8 @@ export function createDshLookupPort(ctx: Context): SessionCheckoutLookupPort {
       })
     },
     getSession: (sessionId): SessionCheckoutSessionRecord | undefined => {
-      const workspaces = registry()?.list() ?? []
+      const reg = registry()
+      const workspaces = reg?.list() ?? []
       for (const workspace of workspaces) {
         if (workspace.sessionIds.includes(sessionId)) {
           return { id: sessionId, projectId: workspace.id }
@@ -126,16 +187,22 @@ export function createDshLookupPort(ctx: Context): SessionCheckoutLookupPort {
       // exact cwd in its header, so recover only this authenticated live case.
       const liveCwd = sessions()?.get(sessionId)?.header?.cwd
       if (typeof liveCwd !== 'string') return undefined
-      const matches = workspaces.filter(workspace => sameResolvedPath(workspace.path, liveCwd))
+      const matches = workspaces.filter(workspace => {
+        const root = workspaceRoot(reg, workspace)
+        return root !== undefined && sameResolvedPath(root, liveCwd)
+      })
       return matches.length === 1
         ? { id: sessionId, projectId: matches[0]!.id }
         : undefined
     },
     getProject: (projectId): SessionCheckoutProjectRecord | undefined => {
-      const workspace = registry()?.get(projectId)
-      return workspace
-        ? { id: workspace.id, name: workspace.title, root: workspace.path }
-        : undefined
+      const reg = registry()
+      const workspace = reg?.get(projectId)
+      if (workspace === undefined) return undefined
+      const root = workspaceRoot(reg, workspace)
+      return root === undefined
+        ? undefined
+        : { id: workspace.id, name: workspace.title, root }
     },
   }
 }

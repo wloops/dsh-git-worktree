@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 修复 DSH `0.4.0-rc.2`（workspace schema v3）上所有依赖项目根路径的流程报 `project_root_missing`「当前Session项目目录不存在」的问题：v3 的 `WorkspaceEntity` 不再携带 `path`，目录移入默认 environment 的首个 resource，lookup 适配器仍读取 `workspace.path` 得到 `undefined`，被 `existsSync` 判为目录缺失。现同时兼容两种 schema：优先 `workspace.path`，v3 走 `registry.environments.mainDirectory(defaultEnvironmentId)`，再回退到 `environments.get(id)?.resources?.[0]?.path`；无法解析时按「项目未知」降级而不是伪造路径。`getSession` 的 live-cwd 恢复路径在 v3 实体上不再因 `resolve(undefined)` 抛 `TypeError`，sidebar 分组与成员匹配改经同一根路径解析。见 #23。
+
 ## [0.12.7] - 2026-12-14
 
 ### Fixed

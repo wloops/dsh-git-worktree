@@ -63,7 +63,12 @@ export async function sidebarRepositoryGroups(
     if (!result) { result = identity(path); cache.set(path, result) }
     return result
   }
-  const workspaceFacts = await Promise.all(workspaces.map(async workspace => ({ workspace, fact: await inspect(workspace.path) })))
+  // A workspace whose root cannot be resolved (schema v3 without a readable
+  // environment) simply has no repository identity.
+  const workspaceFacts = await Promise.all(workspaces.map(async workspace => ({
+    workspace,
+    fact: typeof workspace.path === 'string' ? await inspect(workspace.path) : undefined,
+  })))
   const headerFacts = await Promise.all(headers.map(async header => ({ header, fact: typeof header.cwd === 'string' ? await inspect(header.cwd) : undefined })))
   const managedFacts = await Promise.all(managedRoots.map(async root => ({ root, fact: await inspect(root) })))
   const groups: SidebarRepositoryGroup[] = []
@@ -73,7 +78,9 @@ export async function sidebarRepositoryGroups(
     // Nested accounts may join the group but must never become its Local primary.
     const exactPrimary = []
     for (const item of primary) {
-      try { if (await directory(item.workspace.path) === item.fact!.primary) exactPrimary.push(item) } catch { /* disappeared */ }
+      try {
+        if (typeof item.workspace.path === 'string' && await directory(item.workspace.path) === item.fact!.primary) exactPrimary.push(item)
+      } catch { /* disappeared */ }
     }
     if (exactPrimary.length !== 1) continue
     const siblings = members.filter(item => item.fact!.root !== item.fact!.primary)
