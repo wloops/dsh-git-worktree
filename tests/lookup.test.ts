@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { describe, expect, test } from 'vitest'
-import { createDshLookupPort, type WorkspaceLike, type WorkspaceRegistryLike } from '../src/adapters/lookup.js'
+import { createDshLookupPort, type WorkspaceEnvironmentsLike, type WorkspaceLike, type WorkspaceRegistryLike } from '../src/adapters/lookup.js'
 
 interface LiveSessionFixture {
   header?: { cwd?: unknown }
@@ -9,6 +9,46 @@ interface LiveSessionFixture {
 
 function workspace(id: string, path: string, sessionIds: string[] = []): WorkspaceLike {
   return { id, path, title: id, sessionIds }
+}
+
+/** A DSH >= 0.4.0-rc.2 (workspace schema v3) entity: no `path`, only `defaultEnvironmentId`. */
+function v3Workspace(id: string, environmentId: string, sessionIds: string[] = []): WorkspaceLike {
+  return { id, title: id, sessionIds, defaultEnvironmentId: environmentId }
+}
+
+function v3Environments(paths: Record<string, string>): WorkspaceEnvironmentsLike {
+  return {
+    mainDirectory: id => {
+      const path = paths[id]
+      if (path === undefined) throw new Error(`unknown environment ${id}`)
+      return path
+    },
+    get: id => paths[id] === undefined ? undefined : { resources: [{ path: paths[id] }] },
+  }
+}
+
+function contextOf3(
+  workspaces: WorkspaceLike[],
+  environments: WorkspaceEnvironmentsLike,
+  liveSessions: Record<string, LiveSessionFixture> = {},
+): Context {
+  const byId = new Map(workspaces.map(candidate => [candidate.id, candidate]))
+  const registry: WorkspaceRegistryLike = {
+    list: () => workspaces,
+    get: id => byId.get(id),
+    resolveByPath: async () => undefined,
+    create: async () => { throw new Error('not used') },
+    delete: async () => false,
+    environments,
+  }
+  const sessions = { get: (sessionId: string) => liveSessions[sessionId] }
+  return {
+    get: (name: string) => name === 'workspaceRegistry'
+      ? registry
+      : name === 'sessions'
+        ? sessions
+        : undefined,
+  } as unknown as Context
 }
 
 function contextOf(
@@ -106,4 +146,54 @@ test('sidebar retains known Workspace memberships if the optional historical que
   } : base.get(name) } as unknown as Context
   const lookup = createDshLookupPort(ctx)
   expect(await lookup.getSidebarMemberships!([root])).toEqual([{ managedRoot: root, workspaceIds: ['managed'], sessionIds: ['live'] }])
+})
+
+describe('workspace schema v3 (DSH >= 0.4.0-rc): no `path` on the entity', () => {
+  const root = resolve('fixtures', 'v3-root')
+
+  test('getProject resolves the main directory through the default environment', () => {
+    const lookup = createDshLookupPort(contextOf3(
+      [v3Workspace('ws-v3', 'env-1', ['session-a'])],
+      v3Environments({ 'env-1': root }),
+    ))
+    expect(lookup.getProject('ws-v3')).toEqual({ id: 'ws-v3', name: 'ws-v3', root })
+  })
+
+  test('getProject yields undefined instead of a bogus root when the environment is unreadable', () => {
+    const lookup = createDshLookupPort(contextOf3([v3Workspace('ws-v3', 'env-missing')], v3Environments({})))
+    expect(lookup.getProject('ws-v3')).toBeUndefined()
+  })
+
+  test('getSession maps accounted Sessions and recovers live cwd without throwing on `resolve(undefined)`', () => {
+    const lookup = createDshLookupPort(contextOf3(
+      [v3Workspace('ws-v3', 'env-1')],
+      v3Environments({ 'env-1': root }),
+      { 'live-session': { header: { cwd: root } } },
+    ))
+    expect(lookup.getSession('accounted')).toBeUndefined()
+    const withAccount = createDshLookupPort(contextOf3(
+      [v3Workspace('ws-v3', 'env-1', ['accounted'])],
+      v3Environments({ 'env-1': root }),
+    ))
+    expect(withAccount.getSession('accounted')).toEqual({ id: 'accounted', projectId: 'ws-v3' })
+    expect(lookup.getSession('live-session')).toEqual({ id: 'live-session', projectId: 'ws-v3' })
+  })
+
+  test('sidebar memberships match through the environment-derived path', async () => {
+    const lookup = createDshLookupPort(contextOf3(
+      [v3Workspace('ws-v3', 'env-1', ['member'])],
+      v3Environments({ 'env-1': root }),
+    ))
+    expect(await lookup.getSidebarMemberships!([root])).toEqual([{ managedRoot: root, workspaceIds: ['ws-v3'], sessionIds: ['member'] }])
+  })
+
+  test('a v3 registry that lacks `environments` degrades to pathless entities without crashing', async () => {
+    const broken = contextOf3([v3Workspace('ws-v3', 'env-1')], v3Environments({}))
+    const ctx = { get: (name: string) => name === 'workspaceRegistry'
+      ? { list: () => [v3Workspace('ws-v3', 'env-1')], get: () => v3Workspace('ws-v3', 'env-1') }
+      : broken.get(name) } as unknown as Context
+    const lookup = createDshLookupPort(ctx)
+    expect(lookup.getProject('ws-v3')).toBeUndefined()
+    expect(await lookup.getSidebarMemberships!([root])).toEqual([{ managedRoot: root, workspaceIds: [], sessionIds: [] }])
+  })
 })
